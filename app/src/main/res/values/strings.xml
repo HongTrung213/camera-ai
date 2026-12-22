@@ -1,0 +1,85 @@
+<resources>
+    <string name="app_name">Camera AI</string>
+
+    <string name="permission_title">Cho phép dùng camera</string>
+    <string name="permission_body">Ứng dụng cần camera để chụp ảnh và scan tài liệu. Ảnh chỉ nằm trên máy bạn, ứng dụng không có quyền dùng mạng.</string>
+    <string name="permission_allow">Cho phép</string>
+    <string name="permission_settings">Mở cài đặt</string>
+    <string name="open_photo">Mở ảnh có sẵn</string>
+
+    <string name="mode_photo">Ảnh</string>
+    <string name="mode_document">Tài liệu</string>
+    <string name="take_photo">Chụp</string>
+    <string name="switch_camera">Đổi camera</string>
+    <string name="flash_on">Tắt đèn flash</string>
+    <string name="flash_off">Bật đèn flash</string>
+    <string name="auto_sharpen_on">Tự làm nét: bật</string>
+    <string name="auto_sharpen_off">Tự làm nét: tắt</string>
+    <string name="last_photo">Sửa ảnh vừa chụp</string>
+    <string name="camera_failed">Không mở được camera. Hãy đóng ứng dụng khác đang dùng camera rồi thử lại.</string>
+    <string name="capture_failed">Không chụp được. Hãy thử lại.</string>
+
+    <string name="hint_hold_still">Giữ chắc máy</string>
+    <string name="hint_too_dark">Thiếu sáng, tìm chỗ sáng hơn</string>
+    <string name="hint_too_bright">Quá sáng, đổi hướng chụp</string>
+    <string name="hint_rotate_cw">Xoay máy sang phải một chút</string>
+    <string name="hint_rotate_ccw">Xoay máy sang trái một chút</string>
+    <string name="hint_move_back">Lùi lại một chút</string>
+    <string name="hint_move_closer">Lại gần hơn</string>
+    <string name="hint_tilt_up">Hướng máy lên trên</string>
+    <string name="hint_tilt_down">Hướng máy xuống dưới</string>
+    <string name="hint_pan_left">Hướng máy sang trái</string>
+    <string name="hint_pan_right">Hướng máy sang phải</string>
+    <string name="hint_good">Góc đẹp, chụp thôi</string>
+    <string name="hint_find_page">Đưa cả trang giấy vào khung</string>
+    <string name="hint_page_found">Đã thấy trang giấy</string>
+
+    <string name="sharpening">Đang làm nét… %1$d%%</string>
+    <string name="sharpened_saved">Đã lưu thêm bản làm nét</string>
+    <string name="photo_saved">Đã lưu ảnh</string>
+    <string name="sharpen_failed">Không làm nét được ảnh này</string>
+
+    <string name="back">Quay lại</string>
+    <string name="save">Lưu</string>
+    <string name="saving">Đang lưu…</string>
+    <string name="share">Chia sẻ</string>
+    <string name="undo">Hoàn tác làm nét</string>
+    <string name="cancel">Dừng</string>
+    <string name="hold_to_compare">Nhấn giữ ảnh để xem ảnh gốc</string>
+    <string name="open_failed">Không mở được ảnh này</string>
+    <string name="save_failed">Không lưu được. Kiểm tra bộ nhớ còn trống rồi thử lại.</string>
+    <string name="saved_to">Đã lưu vào %1$s</string>
+    <string name="tab_color">Màu</string>
+    <string name="tab_sharpen">Làm nét</string>
+    <string name="auto">Tự động</string>
+    <string name="reset">Ảnh gốc</string>
+    <string name="look_warm">Ấm</string>
+    <string name="look_cool">Mát</string>
+    <string name="look_vivid">Rực rỡ</string>
+    <string name="look_soft">Dịu</string>
+    <string name="look_mono">Đen trắng</string>
+    <string name="exposure">Độ sáng</string>
+    <string name="contrast">Tương phản</string>
+    <string name="highlights">Vùng sáng</string>
+    <string name="shadows">Vùng tối</string>
+    <string name="saturation">Độ đậm màu</string>
+    <string name="warmth">Độ ấm</string>
+    <string name="sharpen_pick">Chạm vào vật thể cần làm nét</string>
+    <string name="sharpen_none">Không nhận ra vật thể riêng, bạn có thể làm nét cả ảnh</string>
+    <string name="sharpen_object">Làm nét vật này</string>
+    <string name="sharpen_all">Làm nét cả ảnh</string>
+    <string name="blurry">mờ</string>
+
+    <string name="scan_title">Trang %1$d/%2$d</string>
+    <string name="scan_adjust">Kéo bốn góc cho khớp mép giấy</string>
+    <string name="scan_corners">Chỉnh góc</string>
+    <string name="scan_done_corners">Xong</string>
+    <string name="style_original">Gốc</string>
+    <string name="style_color">Màu</string>
+    <string name="style_gray">Xám</string>
+    <string name="style_bw">Đen trắng</string>
+    <string name="add_page">Thêm trang</string>
+    <string name="delete_page">Xóa trang</string>
+    <string name="save_pdf">Lưu PDF</string>
+    <string name="save_images">Lưu ảnh</string>
+</resources>
