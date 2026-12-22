@@ -89,7 +89,7 @@ fun ScanRoute(app: AppModel) {
     LaunchedEffect(message) { if (message != null) { kotlinx.coroutines.delay(3500); app.message.value = null } }
 
     // Going back keeps the pages, so another one can be added.
-    val back = { if (adjusting != null) adjusting = null else app.open(Screen.Camera) }
+    val back = { if (adjusting != null) adjusting = null else app.leaveScan() }
     BackHandler(onBack = back)
 
     fun save(work: () -> Unit) {
@@ -122,10 +122,11 @@ fun ScanRoute(app: AppModel) {
             style = { app.changePage(page.copy(style = it)) },
             add = { app.open(Screen.Camera) },
             delete = { app.deletePage(page) },
-            pdf = { save { pdf(); app.message.value = Message(R.string.saved_to, Media.PDF_FOLDER) } },
+            pdf = { save { pdf(); app.scanSaved = true; app.message.value = Message(R.string.saved_to, Media.PDF_FOLDER) } },
             images = {
                 save {
                     pages.forEach { p -> render(app, p, Media.MAX_SIDE).let { m -> app.media.savePhoto(m, "_scan"); m.release() } }
+                    app.scanSaved = true
                     app.message.value = Message(R.string.saved_to, Media.PHOTO_FOLDER)
                 }
             },

@@ -77,7 +77,7 @@ class DeblurModel(modelPath: String, threads: Int = 4) : TileModel, AutoCloseabl
     override fun close() = session.close()
 }
 
-class Sharpener(private val model: TileModel, private val tileSize: Int, private val workingSide: Int = 1280) {
+class Sharpener(private val model: TileModel, private val tileSize: Int, private val workingSide: Int = 960) {
     /**
      * Sharpens [area] of the photo and returns a new image at full size.
      *

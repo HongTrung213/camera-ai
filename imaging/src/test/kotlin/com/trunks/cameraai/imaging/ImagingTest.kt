@@ -10,6 +10,7 @@ import org.junit.Test
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.Point
 import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgcodecs.Imgcodecs
@@ -142,4 +143,23 @@ class ImagingTest {
             PdfWriter.write(listOf(JpegPage(jpeg, 1500, 2000), JpegPage(jpeg, 1500, 2000)), it)
         }
     }
+
+    @Test fun `network undoes camera shake`() {
+        val sharp = Mat().also { Imgproc.resize(sample("astronaut"), it, Size(960.0, 960.0)) }
+        val kernel = Mat.zeros(29, 29, CvType.CV_32F)
+        Imgproc.line(kernel, Point(4.0, 7.0), Point(24.0, 21.0), Scalar(1.0), 1)
+        Core.divide(kernel, Core.sumElems(kernel), kernel)
+        val shaken = Mat().also { Imgproc.filter2D(sharp, it, -1, kernel) }
+        val face = Box(.3f, .02f, .6f, .5f)
+        DeblurModel(File(System.getProperty("models"), "deblur.onnx").path).use { model ->
+            val start = System.nanoTime()
+            val fixed = Sharpener(model, model.tileSize).sharpen(shaken, face)!!
+            println("deblur ${(System.nanoTime() - start) / 1_000_000} ms, sharpness ${Sharpness.measure(shaken, face)} -> ${Sharpness.measure(fixed, face)}, " +
+                "psnr ${psnr(sharp, shaken, face)} -> ${psnr(sharp, fixed, face)}")
+            save("deblur_before", shaken); save("deblur_after", fixed)
+            assertTrue(Sharpness.measure(fixed, face) > Sharpness.measure(shaken, face) * 1.3)
+        }
+    }
+
+    private fun psnr(a: Mat, b: Mat, area: Box) = area.toRect(a.cols(), a.rows()).let { Core.PSNR(a.submat(it), b.submat(it)) }
 }

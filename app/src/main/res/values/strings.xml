@@ -79,6 +79,7 @@
     <string name="style_gray">Xám</string>
     <string name="style_bw">Đen trắng</string>
     <string name="add_page">Thêm trang</string>
+    <string name="pages_so_far">%1$d trang</string>
     <string name="delete_page">Xóa trang</string>
     <string name="save_pdf">Lưu PDF</string>
     <string name="save_images">Lưu ảnh</string>

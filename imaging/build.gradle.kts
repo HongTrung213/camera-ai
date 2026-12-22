@@ -1,14 +1,14 @@
 plugins {
-    kotlin("jvm") version "2.2.21"
+    kotlin("jvm")
 }
 
 // The Android app supplies the native OpenCV and ONNX Runtime builds; both expose the
 // same Java API as the desktop builds used here, so this module is tested on the JVM.
 dependencies {
     compileOnly("org.openpnp:opencv:4.9.0-0")
-    compileOnly("com.microsoft.onnxruntime:onnxruntime:1.23.2")
+    compileOnly("com.microsoft.onnxruntime:onnxruntime:1.32.0")
     testImplementation("org.openpnp:opencv:4.9.0-0")
-    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.23.2")
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
     testImplementation("junit:junit:4.13.2")
 }
 

@@ -57,6 +57,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private val _pages = MutableStateFlow<List<ScanPage>>(emptyList())
     val pages = _pages.asStateFlow()
 
+    @Volatile var scanSaved = false
+
     val message = MutableStateFlow<Message?>(null)
 
     init {
@@ -115,11 +117,21 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val photo = media.load(file, Media.PREVIEW_SIDE)
         val quad = DocumentScanner.findPage(photo) ?: Quad.INSET
         photo.release()
+        scanSaved = false
         _pages.update { it + ScanPage(file, quad) }
         _screen.value = Screen.Scan
     }
 
-    fun changePage(page: ScanPage) = _pages.update { all -> all.map { if (it.id == page.id) page else it } }
+    fun changePage(page: ScanPage) {
+        scanSaved = false
+        _pages.update { all -> all.map { if (it.id == page.id) page else it } }
+    }
+
+    /** Leaves the page review. Saved pages are cleared, so the next scan starts a new document. */
+    fun leaveScan() {
+        if (scanSaved) clearPages()
+        _screen.value = Screen.Camera
+    }
 
     fun deletePage(page: ScanPage) {
         _pages.update { all -> all.filter { it.id != page.id } }
@@ -127,7 +139,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (_pages.value.isEmpty()) _screen.value = Screen.Camera
     }
 
-    fun clearPages() {
+    private fun clearPages() {
         _pages.value.forEach { it.file.delete() }
         _pages.value = emptyList()
     }

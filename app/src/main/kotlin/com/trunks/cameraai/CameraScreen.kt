@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -106,12 +105,13 @@ data class CameraUi(
     val flash: Boolean = false,
     val busy: Boolean = false,
     val lastShot: LastShot? = null,
+    val pageCount: Int = 0,
     val message: String? = null,
 )
 
 class CameraActions(
     val shoot: () -> Unit = {}, val mode: (CameraMode) -> Unit = {}, val flip: () -> Unit = {}, val flash: () -> Unit = {},
-    val autoSharpen: () -> Unit = {}, val pick: () -> Unit = {}, val openLast: () -> Unit = {},
+    val autoSharpen: () -> Unit = {}, val pick: () -> Unit = {}, val openLast: () -> Unit = {}, val openPages: () -> Unit = {},
 )
 
 @Composable
@@ -156,6 +156,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     val mode by model.mode.collectAsStateWithLifecycle()
     val autoSharpen by model.autoSharpen.collectAsStateWithLifecycle()
     val lastShot by model.lastShot.collectAsStateWithLifecycle()
+    val pages by model.pages.collectAsStateWithLifecycle()
     val message by model.message.collectAsStateWithLifecycle()
 
     var live by remember { mutableStateOf(CameraUi()) }
@@ -220,7 +221,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
 
     CameraContent(
         live.copy(
-            mode = mode, autoSharpen = autoSharpen, flash = flash, busy = busy, lastShot = lastShot,
+            mode = mode, autoSharpen = autoSharpen, flash = flash, busy = busy, lastShot = lastShot, pageCount = pages.size,
             message = message?.let { stringResource(it.text, *it.args) },
         ),
         CameraActions(
@@ -259,6 +260,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             autoSharpen = model::toggleAutoSharpen,
             pick = onPick,
             openLast = { lastShot?.takeIf { it.progress == null }?.let { model.open(Screen.Edit(it.uri)) } },
+            openPages = { model.open(Screen.Scan) },
         ),
     ) { AndroidView({ preview }, Modifier.fillMaxSize()) }
 }
@@ -280,7 +282,8 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, preview: @Composable Box
             }
             IconButton(actions.pick) { Icon(painterResource(R.drawable.ic_photos), stringResource(R.string.open_photo)) }
         }
-        Box(Modifier.fillMaxWidth().aspectRatio(3 / 4f).clip(RoundedCornerShape(20.dp)).background(Color.Black)) {
+        // The controls get their room first; on a short screen the preview shrinks instead of the shutter button.
+        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) { Box(Modifier.aspectRatio(3 / 4f).clip(RoundedCornerShape(20.dp)).background(Color.Black)) {
             preview()
             Guides(ui)
             HintChip(ui, Modifier.align(Alignment.BottomCenter).padding(16.dp))
@@ -290,16 +293,23 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, preview: @Composable Box
                     textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
                 )
             }
-        }
-        Spacer(Modifier.weight(1f))
+        } }
         Row(Modifier.align(Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) {
             ModeButton(R.string.mode_photo, ui.mode == CameraMode.PHOTO) { actions.mode(CameraMode.PHOTO) }
             ModeButton(R.string.mode_document, ui.mode == CameraMode.DOCUMENT) { actions.mode(CameraMode.DOCUMENT) }
         }
         Row(Modifier.fillMaxWidth().padding(28.dp, 12.dp, 28.dp, 20.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            LastShotButton(ui.lastShot, actions.openLast)
+            if (ui.mode == CameraMode.DOCUMENT) {
+                Box(Modifier.size(72.dp, 56.dp), Alignment.CenterStart) {
+                    if (ui.pageCount > 0) TextButton(actions.openPages) { Text(stringResource(R.string.pages_so_far, ui.pageCount)) }
+                }
+            } else {
+                Box(Modifier.size(72.dp, 56.dp)) { LastShotButton(ui.lastShot, actions.openLast) }
+            }
             ShutterButton(ui.busy, actions.shoot)
-            IconButton(actions.flip, Modifier.size(56.dp)) { Icon(painterResource(R.drawable.ic_flip), stringResource(R.string.switch_camera), Modifier.size(28.dp)) }
+            Box(Modifier.size(72.dp, 56.dp), Alignment.CenterEnd) {
+                IconButton(actions.flip, Modifier.size(56.dp)) { Icon(painterResource(R.drawable.ic_flip), stringResource(R.string.switch_camera), Modifier.size(28.dp)) }
+            }
         }
     }
 }

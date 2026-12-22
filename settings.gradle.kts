@@ -12,4 +12,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "camera-ai"
-include(":imaging")
+include(":imaging", ":app")
