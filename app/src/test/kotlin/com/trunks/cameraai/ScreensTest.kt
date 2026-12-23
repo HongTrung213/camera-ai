@@ -18,14 +18,18 @@ import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.trunks.cameraai.imaging.Box
+import com.trunks.cameraai.imaging.ColorAdvice
 import com.trunks.cameraai.imaging.ColorParams
 import com.trunks.cameraai.imaging.Corner
 import com.trunks.cameraai.imaging.Detection
+import com.trunks.cameraai.imaging.FocalAdvice
+import com.trunks.cameraai.imaging.FocalReason
 import com.trunks.cameraai.imaging.Hint
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.PortraitSettings
 import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.ScanStyle
+import com.trunks.cameraai.imaging.SceneKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -94,6 +98,73 @@ class ScreensTest {
         assertEquals(null, set.iso)
     }
 
+    private fun thumbs(name: String): Map<Look, Bitmap> {
+        nu.pattern.OpenCV.loadLocally()
+        val photo = org.opencv.imgcodecs.Imgcodecs.imread("${System.getProperty("samples")}/$name.jpg")
+        org.opencv.imgproc.Imgproc.cvtColor(photo, photo, org.opencv.imgproc.Imgproc.COLOR_BGR2RGB)
+        return LookThumbs().make(photo)
+    }
+
+    @Test fun camera_ai_auto() = show("camera_ai_auto") {
+        CameraContent(
+            CameraUi(
+                mode = CameraMode.AI, stops = stops, mm = 23f, hint = Hint.LOWER_TO_EYES, subject = Box(.12f, .03f, .85f, .98f), tilt = 0f,
+                color = ColorAdvice(SceneKind.PERSON, ColorParams(exposure = .3f, warmth = .2f), Look.PORTRAIT_FILM), focal = FocalAdvice(75, FocalReason.FACE_SHAPE),
+            ),
+            CameraActions(),
+        ) { Scene("astronaut") }
+    }
+
+    @Test fun camera_ai_suggest() {
+        var taken: ColorAdvice? = null
+        var mm = 0
+        show("camera_ai_suggest") {
+            CameraContent(
+                CameraUi(
+                    mode = CameraMode.AI, settings = Settings(aiAuto = false), stops = stops, mm = 23f, hint = Hint.LOOK_DOWN, subject = Box(.12f, .1f, .85f, .7f),
+                    color = ColorAdvice(SceneKind.FOOD, ColorParams(exposure = .3f, contrast = .2f), Look.WARM_FILM), focal = FocalAdvice(50, FocalReason.LESS_STRETCH),
+                ),
+                CameraActions(takeColor = { taken = it }, focal = { mm = it }),
+            ) { Scene("coffee") }
+        }
+        rule.onNodeWithText("Dùng").performClick()
+        assertEquals(Look.WARM_FILM, taken?.look)
+        rule.onNodeWithText("Thử 50mm", substring = true).performClick()
+        assertEquals(50, mm)
+    }
+
+    @Test fun camera_looks() {
+        val made = thumbs("coffee")
+        show("camera_looks") { CameraContent(CameraUi(stops = stops, mm = 23f, settings = Settings(look = Look.WARM_FILM, strength = .7f), thumbs = made, suggested = Look.VIVID), CameraActions()) { Scene("coffee") } }
+        rule.onNodeWithText("Phim ấm").performClick()
+        rule.onNodeWithText("70%").assertIsDisplayed()
+        rule.onRoot().captureRoboImage("build/screens/camera_looks.png", RoborazziOptions())
+    }
+
+    private val byHand = CameraUi(
+        mode = CameraMode.MANUAL, settings = Settings(raw = true), rawAble = true, stops = stops, mm = 35f, manual = Manual(iso = 200, shutterNs = 8_000_000L), abilities = able,
+        reading = Reading(200, 8_000_000L, 1.8f), meter = -.8f, tilt = 0f, histogram = FloatArray(64) { kotlin.math.abs(kotlin.math.sin(it / 9f)) },
+    )
+
+    @Test fun manual_programs() {
+        var set = byHand.manual
+        show("manual_m") { CameraContent(byHand, CameraActions(manual = { set = it }), startDial = Dial.SHUTTER) { Scene("astronaut") } }
+        rule.onNodeWithText("S").performClick()
+        assertEquals(Manual(shutterNs = 8_000_000L), set)
+    }
+
+    @Test fun manual_fn() {
+        var s = Settings()
+        show("manual_fn") { CameraContent(byHand, CameraActions(settings = { s = it }), startFn = true) { Scene("astronaut") } }
+        rule.onNodeWithText("Tỉ lệ").performClick()
+        assertEquals(Shape.THREE_TWO, s.shape)
+    }
+
+    @Test fun manual_look() {
+        val made = thumbs("astronaut")
+        show("manual_look") { CameraContent(byHand.copy(thumbs = made, settings = Settings(look = Look.CINEMA_DAY)), CameraActions(), startDial = Dial.LOOK) { Scene("astronaut") } }
+    }
+
     @Test fun camera_target() = show("camera_target") {
         CameraContent(CameraUi(hint = Hint.PAN_RIGHT, subject = Box(.6f, .2f, .98f, .7f), target = Box(.667f, .45f, .667f, .45f), stops = stops, mm = 23f, suggested = Look.WARM_FILM, tilt = 0f), CameraActions()) { Scene("coffee") }
     }
@@ -117,15 +188,15 @@ class ScreensTest {
     @Test fun preview_shader_matches_the_photo() {
         nu.pattern.OpenCV.loadLocally()
         val photo = sample("coffee").copy(Bitmap.Config.ARGB_8888, false)
-        val look = Look.PORTRAIT_FILM.also { require(it.vignette > 0) }
-        val shader = lookShader(look, photo.width, photo.height)
+        val grade = Grade(Look.GOLD_FILM, .8f, ColorParams(exposure = .2f, warmth = -.1f))
+        val shader = lookShader(grade, photo.width, photo.height)
         shader.setInputShader("content", android.graphics.BitmapShader(photo, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP))
         val drawn = drawOnChip(photo.width, photo.height, android.graphics.Paint().apply { this.shader = shader })
         fun rgb(b: Bitmap) = org.opencv.core.Mat(b.height, b.width, org.opencv.core.CvType.CV_8UC3).apply {
             val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
             put(0, 0, ByteArray(px.size * 3) { i -> (px[i / 3] shr (16 - 8 * (i % 3))).toByte() })
         }
-        val expected = look.preview(rgb(photo))
+        val expected = grade.look.preview(rgb(photo), grade.strength, grade.first)
         val difference = org.opencv.core.Core.norm(expected, rgb(drawn), org.opencv.core.Core.NORM_L1) / (expected.total() * 3)
         println("shader difference: $difference levels")
         assertTrue("differs by $difference", difference < 2)
@@ -172,7 +243,8 @@ class ScreensTest {
     @Test fun editor_color() {
         var look: Look? = null
         val photo = sample("coffee")
-        show("editor_color") { EditorContent(EditorUi(photo, photo, ColorParams(exposure = .3f, warmth = -.2f)), EditorActions(look = { look = it })) }
+        val made = thumbs("coffee")
+        show("editor_color") { EditorContent(EditorUi(photo, photo, ColorParams(exposure = .3f, warmth = -.2f), Look.TRUE_TONE, thumbs = made), EditorActions(look = { look = it })) }
         rule.onNodeWithText("Rực rỡ").performClick()
         assertEquals(Look.VIVID, look)
     }

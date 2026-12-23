@@ -5,7 +5,8 @@ import kotlin.math.roundToInt
 
 enum class Hint {
     HOLD_STILL, TOO_DARK, TOO_BRIGHT, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE,
-    MOVE_BACK, MOVE_CLOSER, TILT_UP, TILT_DOWN, PAN_LEFT, PAN_RIGHT, GOOD,
+    MOVE_BACK, MOVE_CLOSER, TILT_UP, TILT_DOWN, PAN_LEFT, PAN_RIGHT,
+    LOWER_TO_EYES, RAISE_TO_EYES, LOWER_TO_PET, LOOK_DOWN, FROM_ABOVE, GOOD,
 }
 
 /**
@@ -13,12 +14,14 @@ enum class Hint {
  *
  * @param rollDegrees how far the phone is turned clockwise from upright, or null when it lies flat
  * @param shake angular speed in rad/s
+ * @param pitchDegrees where the camera points: 0 is level, -90 straight down, 90 straight up; null when unknown
  */
 data class Scene(
     val detections: List<Detection>,
     val rollDegrees: Float?,
     val luma: Double,
     val shake: Float = 0f,
+    val pitchDegrees: Float? = null,
 )
 
 /** @param targetX the vertical guide the subject should sit on, 0..1, when there is a subject */
@@ -36,7 +39,7 @@ object CompositionCoach {
     fun tiltFromLevel(roll: Float): Float = roll - (roll / 90f).roundToInt() * 90f
 
     private fun pickSubject(all: List<Detection>): Detection? =
-        all.filter { it.box.area > 0.01f }.maxByOrNull { d ->
+        all.filter { it.box.area > 0.01f && !it.isBackdrop }.maxByOrNull { d ->
             val offCentre = abs(d.box.centerX - 0.5f) + abs(d.box.centerY - 0.5f)
             d.box.area * d.score * (if (d.isPerson) 2f else 1f) * (1f - 0.5f * offCentre)
         }
@@ -62,21 +65,23 @@ object CompositionCoach {
         }
         val offset = box.centerX - targetX!!
         if (abs(offset) > 0.06f) return if (offset > 0) Hint.PAN_RIGHT else Hint.PAN_LEFT
-        return Hint.GOOD
+        return scene.pitchDegrees?.let { angle(subject, it) } ?: Hint.GOOD
     }
+
+    /** The height and slant that usually suit this kind of subject, once the framing is right. */
+    private fun angle(subject: Detection, pitch: Float): Hint? = when {
+        subject.isPerson -> if (pitch < -22) Hint.LOWER_TO_EYES else if (pitch > 25) Hint.RAISE_TO_EYES else null
+        subject.classId in PETS -> if (pitch < -25) Hint.LOWER_TO_PET else null
+        // Food looks best from about 45 degrees or from straight above.
+        subject.classId in TABLE -> if (pitch in -18f..15f) Hint.LOOK_DOWN else if (pitch in -76f..-60f) Hint.FROM_ABOVE else null
+        else -> null
+    }
+
+    private val PETS = 15..16
+    private val TABLE = 40..55
 
     private val GUIDES = floatArrayOf(1 / 3f, 0.5f, 2 / 3f).toList()
 }
 
 /** Shows a new hint only once it has been stable for a few frames, so the text does not flicker. */
-class HintStabilizer(private val frames: Int = 3) {
-    private var shown = Hint.GOOD
-    private var candidate = Hint.GOOD
-    private var count = 0
-
-    fun next(hint: Hint): Hint {
-        if (hint == candidate) count++ else { candidate = hint; count = 1 }
-        if (count >= frames) shown = candidate
-        return shown
-    }
-}
+typealias HintStabilizer = Steady<Hint>

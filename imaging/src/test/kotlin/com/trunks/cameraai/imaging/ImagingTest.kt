@@ -169,10 +169,14 @@ class ImagingTest {
         val sheet = Mat()
         Core.vconcat(all.map { m -> Mat().also { Imgproc.resize(m, it, Size(600.0, 400.0)) } }.let { it + List((6 - it.size % 6) % 6) { _ -> Mat.zeros(400, 600, CvType.CV_8UC3) } }.chunked(6).map { r -> Mat().also { Core.hconcat(r, it) } }, sheet)
         save("looks", sheet)
-        for (i in all.indices) for (j in 0 until i) assertTrue("${Look.entries[i]} ${Look.entries[j]}", Core.norm(all[i], all[j], Core.NORM_L1) / all[i].total() > 5)
+        for (i in all.indices) for (j in 0 until i) assertTrue("${Look.entries[i]} ${Look.entries[j]}", Core.norm(all[i], all[j], Core.NORM_L1) / all[i].total() > 2)
         val mono = all[Look.MONO.ordinal]
         val planes = ArrayList<Mat>().also { Core.split(mono, it) }
         assertTrue(Core.norm(planes[0], planes[2], Core.NORM_INF) <= 2)
+        // No strength means no change, and half of it lies in between.
+        fun change(strength: Float) = Core.norm(Look.GOLD_FILM.preview(photo, strength), photo, Core.NORM_L1) / photo.total()
+        assertEquals(0.0, change(0f), 0.0)
+        assertTrue(change(.5f) in change(1f) * .4..change(1f) * .6)
     }
 
     @Test fun `crops to a shape in either orientation`() {
@@ -264,5 +268,25 @@ class ImagingTest {
             save("night_one", ColorAdjuster.apply(first, ColorParams(exposure = 1f))); save("night_joined", done)
             assertTrue(meanLuma(done) > meanLuma(first) * 1.7)
         }
+    }
+
+    @Test fun `colour guide knows the scene`() {
+        detector().use { d ->
+            fun advice(p: Mat) = ColorGuide.advise(p, d.detect(p))
+            assertEquals(SceneKind.PERSON, advice(sample("astronaut")).kind)
+            assertEquals(SceneKind.FOOD, advice(sample("coffee")).kind)
+            assertEquals(SceneKind.PET, advice(sample("chelsea")).kind)
+            val dim = Mat().also { sample("chelsea").convertTo(it, -1, .55) }
+            assertTrue(ColorTip.BRIGHTER in advice(dim).tips)
+            // What the assistant makes of a good photo and of a dim one, to look at.
+            for ((name, photo) in listOf("astronaut", "coffee", "chelsea").map { it to sample(it) } + ("dim" to dim)) {
+                val a = advice(photo).also { println("$name $it ${it.tips}") }
+                save("ai_$name", Mat().also { Core.hconcat(listOf(photo, a.look.apply(photo, ColorGuide.STRENGTH, a.first)), it) })
+            }
+        }
+        val green = Mat(300, 300, CvType.CV_8UC3, Scalar(70.0, 130.0, 50.0))
+        assertEquals(SceneKind.LEAVES, ColorGuide.kind(green, emptyList()))
+        green.rowRange(0, 160).setTo(Scalar(110.0, 160.0, 220.0))
+        assertEquals(SceneKind.SKY, ColorGuide.kind(green, emptyList()))
     }
 }

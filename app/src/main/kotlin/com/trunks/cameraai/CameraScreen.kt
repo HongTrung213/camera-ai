@@ -60,17 +60,26 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.trunks.cameraai.imaging.ColorAdvice
+import com.trunks.cameraai.imaging.ColorCube
+import com.trunks.cameraai.imaging.ColorGuide
+import com.trunks.cameraai.imaging.ColorParams
+import com.trunks.cameraai.imaging.FocalAdvice
+import com.trunks.cameraai.imaging.FocalCoach
 import com.trunks.cameraai.imaging.Hint
 import com.trunks.cameraai.imaging.HintStabilizer
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Optics
+import com.trunks.cameraai.imaging.Steady
 import com.trunks.cameraai.imaging.SteadyTrigger
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun CameraRoute(model: AppModel) {
@@ -130,6 +139,9 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     /** Counts how often the camera was opened, because its settings start afresh each time. */
     var opened by remember { mutableIntStateOf(0) }
     var focusSpot by remember { mutableStateOf<Offset?>(null) }
+    var thumbs by remember { mutableStateOf<Map<Look, Bitmap>>(emptyMap()) }
+    /** The colour proposal the user accepted in the AI mode. */
+    var taken by remember { mutableStateOf<ColorAdvice?>(null) }
     /** Full-frame equivalent focal length on screen; 0 until the lenses are known. */
     var mm by rememberSaveable { mutableFloatStateOf(0f) }
     var cameraId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -144,6 +156,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     val rawAble by controller.rawAble.collectAsStateWithLifecycle()
     val task by model.task.collectAsStateWithLifecycle()
     val reading by controller.reading.collectAsStateWithLifecycle()
+    val meter by controller.meter.collectAsStateWithLifecycle()
     DisposableEffect(Unit) { onDispose { worker.shutdown() } }
     LifecycleResumeEffect(Unit) { motion.start(); onPauseOrDispose { motion.stop() } }
 
@@ -151,6 +164,12 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
         val choice = Optics.choose(lenses, target) ?: return
         mm = target
         if (choice.cameraId == cameraId) controller.zoom(choice.zoom) else cameraId = choice.cameraId
+    }
+
+    val grade = when {
+        mode.isScan -> Grade()
+        mode == CameraMode.AI -> (if (settings.aiAuto) live.color else taken)?.let { Grade(it.look, ColorGuide.STRENGTH, it.first.rounded()) } ?: Grade()
+        else -> Grade(settings.look, settings.strength)
     }
 
     suspend fun take() {
@@ -162,7 +181,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             3 -> Surface.ROTATION_90
             else -> Surface.ROTATION_0
         }
-        val finish = Finish(settings.shape, settings.look, settings.frame, settings.stamp, settings.frameName, mm.takeIf { it > 0 && !front }?.roundToInt())
+        val finish = Finish(settings.shape, grade.look, settings.frame, settings.stamp, settings.frameName, mm.takeIf { it > 0 && !front }?.roundToInt(), grade.strength, grade.first)
         val files = ArrayList<File>()
         val raw = if (shotMode == CameraMode.MANUAL && settings.raw && rawAble == true) model.newShotFile(".dng") else null
         try {
@@ -191,6 +210,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
         when (shotMode) {
             CameraMode.NIGHT -> model.nightTaken(files, finish)
             CameraMode.PORTRAIT -> model.portraitTaken(files[0], finish, settings.aperture, settings.bokeh)
+            // The assistant chose these colours, so the untouched photo is kept as well.
+            CameraMode.AI -> model.photoTaken(files[0], null, finish, keepOriginal = grade != Grade())
             CameraMode.PHOTO, CameraMode.MANUAL -> model.photoTaken(files[0], raw, finish)
             CameraMode.DOCUMENT, CameraMode.CARD -> {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -216,8 +237,22 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
         }
     }
     val shootNow by rememberUpdatedState(::shoot)
+
+    fun press() {
+        if (countdown > 0 || busy) return
+        if (timer == 0) shoot() else scope.launch {
+            for (s in timer downTo 1) { countdown = s; delay(1000) }
+            countdown = 0
+            shootNow()
+        }
+    }
+    val pressNow by rememberUpdatedState(::press)
+    LaunchedEffect(Unit) { model.shutterKey.collect { pressNow() } }
     val manualNow by rememberUpdatedState(manual)
     val settingsNow by rememberUpdatedState(settings)
+    val stops = remember(lenses, front) { if (front) emptyList() else Optics.stops(lenses) }
+    val stopsNow by rememberUpdatedState(stops)
+    val mmNow by rememberUpdatedState(mm)
 
     LaunchedEffect(Unit) {
         try {
@@ -234,14 +269,22 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
         else -> ShotKind.BEST
     }
     LaunchedEffect(front, cameraId, kind) {
-        val stabilizer = HintStabilizer()
+        val stabilizer = HintStabilizer(Hint.GOOD, 3)
+        val focalSteady = Steady<FocalAdvice?>(null, 5)
         val trigger = SteadyTrigger()
         val main = ContextCompat.getMainExecutor(context)
         val analyzer = FrameAnalyzer(
             model.engine, motion, { model.mode.value }, { front },
             onAdvice = { sight ->
                 val hint = stabilizer.next(sight.advice.hint)
-                main.execute { live = live.copy(hint = hint, subject = sight.subject, target = sight.target, tilt = sight.advice.tiltDegrees, suggested = sight.look, page = null) }
+                main.execute {
+                    controller.follow(sight.luma)
+                    val focal = focalSteady.next(FocalCoach.suggest(sight.advice.subject, sight.color.kind, mmNow, stopsNow))
+                    live = live.copy(
+                        hint = hint, subject = sight.subject, target = sight.target, tilt = sight.advice.tiltDegrees, suggested = sight.color.look, page = null,
+                        color = sight.color, focal = focal,
+                    )
+                }
             },
             onPage = { page ->
                 val steady = trigger.next(page)
@@ -250,8 +293,10 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
                     if (steady && settingsNow.autoScan && model.mode.value == CameraMode.DOCUMENT) shootNow()
                 }
             },
-            assists = { Assists(settingsNow.histogram, settingsNow.peaks && model.mode.value == CameraMode.MANUAL && manualNow.focus != null) },
+            assists = { Assists(settingsNow.histogram || model.mode.value == CameraMode.MANUAL, settingsNow.peaks && model.mode.value == CameraMode.MANUAL && manualNow.focus != null) },
             onAssist = { frame -> main.execute { live = live.copy(histogram = frame.histogram, peaks = frame.peaks) } },
+            wantsThumbs = { model.mode.value.hasLooks || model.mode.value == CameraMode.MANUAL },
+            onThumbs = { made -> main.execute { thumbs = made } },
         )
         try {
             controller.open(owner, front, cameraId, kind, analyzer)
@@ -274,29 +319,20 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     LaunchedEffect(message) { if (message != null) { delay(3500); model.message.value = null } }
     LaunchedEffect(focusSpot) { if (focusSpot != null) { delay(1500); focusSpot = null } }
 
-    val shownLook = if (mode.isScan) Look.NONE else settings.look
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
-    LaunchedEffect(shownLook, viewSize) { view.show(shownLook) }
+    LaunchedEffect(grade, viewSize) { view.show(grade) }
 
     CameraContent(
         live.copy(
             mode = mode, settings = settings, flash = flash, timer = timer, countdown = countdown, busy = busy, lastShot = lastShot,
             pageCount = pages.size, cardSide = pages.count { it.card } % 2,
-            stops = if (front) emptyList() else Optics.stops(lenses), mm = mm, manual = manual, abilities = abilities, reading = reading,
+            stops = stops, mm = mm, manual = manual, abilities = abilities, reading = reading,
             rawAble = rawAble, burst = burst, burstOf = NIGHT_SHOTS, task = task?.let { stringResource(it.text, *it.args) },
-            focusSpot = focusSpot, message = message?.let { stringResource(it.text, *it.args) },
+            thumbs = thumbs, taken = taken, meter = meter, focusSpot = focusSpot, message = message?.let { stringResource(it.text, *it.args) },
         ),
         CameraActions(
-            shoot = {
-                if (countdown == 0 && !busy) {
-                    if (timer == 0) shoot() else scope.launch {
-                        for (s in timer downTo 1) { countdown = s; delay(1000) }
-                        countdown = 0
-                        shootNow()
-                    }
-                }
-            },
-            mode = { model.mode.value = it },
+            shoot = ::press,
+            mode = { model.mode.value = it; taken = null },
             flip = { front = !front },
             flash = { flash = !flash },
             timer = { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } },
@@ -306,6 +342,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             openPages = { model.open(Screen.Scan) },
             focal = { goTo(it.toFloat()) },
             manual = { manual = it },
+            takeColor = { taken = it },
         ),
     ) {
         AndroidView(
@@ -331,21 +368,38 @@ private const val NIGHT_SHOTS = 8
 /** Phones before Android 13 can not run the shader; there the look appears only on the saved photo. */
 val canPreviewLooks get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-private fun View.show(look: Look) {
+/** The colours in use: corrections first, then a look at some strength. */
+internal data class Grade(val look: Look = Look.NONE, val strength: Float = 1f, val first: ColorParams = ColorParams()) {
+    val isPlain get() = first.isNeutral && (look == Look.NONE || strength == 0f)
+}
+
+/** Steps too small to see are dropped, so that the preview is not redrawn for nothing. */
+internal fun ColorParams.rounded(): ColorParams {
+    fun step(v: Float) = (v * 40).roundToInt() / 40f
+    return ColorParams(step(exposure), step(contrast), step(highlights), step(shadows), step(saturation), step(warmth))
+}
+
+private suspend fun View.show(grade: Grade) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-    if (look == Look.NONE || width == 0) { setRenderEffect(null); return }
-    setRenderEffect(RenderEffect.createRuntimeShaderEffect(lookShader(look, width, height), "content"))
+    if (grade.isPlain || width == 0) { setRenderEffect(null); return }
+    val shader = withContext(Dispatchers.Default) { lookShader(grade, width, height) }
+    setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-internal fun lookShader(look: Look, width: Int, height: Int): RuntimeShader {
-    val colors = IntArray(256) { i -> android.graphics.Color.rgb(look.table[i * 3].toInt() and 0xff, look.table[i * 3 + 1].toInt() and 0xff, look.table[i * 3 + 2].toInt() and 0xff) }
-    val table = Bitmap.createBitmap(colors, 256, 1, Bitmap.Config.ARGB_8888)
+internal fun lookShader(grade: Grade, width: Int, height: Int): RuntimeShader {
+    val n = ColorCube.SIZE
+    val cube = grade.look.cube(grade.strength, grade.first).rgb
+    // One square of red by green for each step of blue, side by side.
+    val colors = IntArray(n * n * n) { i ->
+        val blue = i % (n * n) / n
+        val at = ((blue * n + i / (n * n)) * n + i % n) * 3
+        android.graphics.Color.rgb(cube[at].toInt() and 0xff, cube[at + 1].toInt() and 0xff, cube[at + 2].toInt() and 0xff)
+    }
+    val table = Bitmap.createBitmap(colors, n * n, n, Bitmap.Config.ARGB_8888)
     return RuntimeShader(Look.SHADER).apply {
-        setInputShader("table", BitmapShader(table, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+        setInputShader("cube", BitmapShader(table, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR })
         setFloatUniform("size", width.toFloat(), height.toFloat())
-        // The shader language stores a matrix column by column.
-        setFloatUniform("mixer", FloatArray(9) { look.mix[it % 3 * 3 + it / 3] })
-        setFloatUniform("vignette", look.vignette)
+        setFloatUniform("vignette", grade.look.vignette * grade.strength)
     }
 }

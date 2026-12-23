@@ -7,30 +7,31 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.exifinterface.media.ExifInterface
+import com.trunks.cameraai.imaging.ColorParams
 import com.trunks.cameraai.imaging.ExposureScale
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.cropTo
-import org.opencv.core.Mat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import org.opencv.core.Mat
 
 enum class Shape(val label: String, val ratio: Float) {
     FOUR_THREE("4:3", 4 / 3f), THREE_TWO("3:2", 3 / 2f), SIXTEEN_NINE("16:9", 16 / 9f), SQUARE("1:1", 1f)
 }
 
 /** How a photo should look when it is saved. */
-data class Finish(val shape: Shape = Shape.FOUR_THREE, val look: Look = Look.NONE, val frame: Boolean = false, val stamp: Boolean = false, val name: String = "", val mm: Int? = null) {
+data class Finish(val shape: Shape = Shape.FOUR_THREE, val look: Look = Look.NONE, val frame: Boolean = false, val stamp: Boolean = false, val name: String = "", val mm: Int? = null, val strength: Float = 1f, val first: ColorParams = ColorParams()) {
     /** True when the camera's own file can be kept untouched. */
-    val isPlain get() = shape == Shape.FOUR_THREE && look == Look.NONE && !frame && !stamp
+    val isPlain get() = shape == Shape.FOUR_THREE && (look == Look.NONE || strength == 0f) && first.isNeutral && !frame && !stamp
 }
 
 object PhotoFinisher {
     /** Returns a new picture; [photo] is not changed. */
     fun finish(photo: Mat, finish: Finish, exif: ExifInterface): Mat {
         val shaped = cropTo(photo, finish.shape.ratio)
-        val styled = finish.look.apply(shaped)
+        val styled = finish.look.apply(shaped, finish.strength, finish.first)
         shaped.release()
         if (!finish.frame && !finish.stamp) return styled
         val bitmap = styled.toBitmap()

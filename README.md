@@ -1,6 +1,6 @@
 # Camera AI
 
-Ứng dụng camera Android chạy hoàn toàn trên máy: chọn tiêu cự, chỉnh tay, chụp RAW, chân dung xóa phông, chụp đêm, màu phim và máy cơ, gợi ý căn góc, scan tài liệu và thẻ, đọc chữ tiếng Việt, làm nét vật thể mờ. Ứng dụng không xin quyền Internet.
+Ứng dụng camera Android chạy hoàn toàn trên máy: chọn tiêu cự, chỉnh tay, chụp RAW, chân dung xóa phông, chụp đêm, chế độ AI (góc chụp, tiêu cự, màu), 21 màu phim và máy cơ, gợi ý căn góc, scan tài liệu và thẻ, đọc chữ tiếng Việt, làm nét vật thể mờ. Ứng dụng không xin quyền Internet.
 
 ## Cấu trúc
 

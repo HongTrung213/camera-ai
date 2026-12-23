@@ -2,6 +2,8 @@ package com.trunks.cameraai.imaging
 
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.log2
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -70,4 +72,24 @@ object ExposureScale {
     }
 
     const val SECOND = 1_000_000_000L
+}
+
+/** Compares the light in the picture with what it should be. */
+object LightMeter {
+    /** Part of the error to correct at once. Frames show a change only a few frames later, so a big step would swing back and forth. */
+    private const val STEP = .2
+
+    /** Stops the picture is too bright (above 0) or too dark. [luma] and [target] are screen values 0..255, which follow a curve. */
+    fun stopsOff(luma: Double, target: Double): Double = 2.2 * log2(luma.coerceAtLeast(1.0) / target)
+
+    /**
+     * One step of the automatic exposure for when the user has fixed one of the two values. The phone switches its own
+     * off as soon as an app sets either.
+     */
+    fun follow(now: Exposure, fixesIso: Boolean, off: Double, isos: IntRange, shutters: LongRange): Exposure {
+        if (abs(off) < .15) return now
+        val change = 2.0.pow(-off.coerceIn(-3.0, 3.0) * STEP)
+        return if (fixesIso) now.copy(shutterNs = (now.shutterNs * change).roundToLong().coerceIn(shutters))
+        else now.copy(iso = (now.iso * change).roundToInt().coerceIn(isos))
+    }
 }

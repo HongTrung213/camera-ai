@@ -36,13 +36,15 @@ import androidx.lifecycle.LifecycleOwner
 import com.trunks.cameraai.imaging.Exposure
 import com.trunks.cameraai.imaging.ExposureScale
 import com.trunks.cameraai.imaging.Lens
+import com.trunks.cameraai.imaging.LightMeter
 import com.trunks.cameraai.imaging.Optics
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.pow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 enum class WhiteBalance(val mode: Int) {
     AUTO(CameraMetadata.CONTROL_AWB_MODE_AUTO),
@@ -62,6 +64,8 @@ data class Manual(
     /** Exposure compensation in thirds of a stop or whatever step the phone uses. */
     val ev: Int = 0,
     val balance: WhiteBalance = WhiteBalance.AUTO,
+    /** Keeps the exposure as it is now, whatever comes into view. */
+    val locked: Boolean = false,
 ) {
     val fixesExposure get() = iso != null || shutterNs != null
 }
@@ -88,6 +92,9 @@ class CameraController(private val context: Context, private val view: PreviewVi
     val lenses = MutableStateFlow<List<Lens>>(emptyList())
     val abilities = MutableStateFlow(Abilities())
     val reading = MutableStateFlow(Reading())
+
+    /** Stops above or below the right exposure while the user sets it; null while the phone does. */
+    val meter = MutableStateFlow<Float?>(null)
 
     var capture: ImageCapture? = null
         private set
@@ -223,6 +230,31 @@ class CameraController(private val context: Context, private val view: PreviewVi
         reading.value = Reading(iso, time, result[CaptureResult.LENS_APERTURE] ?: 0f)
     }
 
+    /** How bright the phone's own exposure makes the picture, which is what the metering here aims for. */
+    private var goal = 115.0
+
+    /**
+     * Takes the brightness of a preview frame. Android turns its automatic exposure off as soon as an app fixes the
+     * ISO or the shutter, so the other one is kept right from here.
+     */
+    fun follow(luma: Double) {
+        val m = manual
+        val wanted = 2.0.pow(m.ev * abilities.value.evStep / 2.2)
+        if (!m.fixesExposure || abilities.value.isos.isEmpty()) {
+            meter.value = null
+            if (!m.locked) goal += ((luma / wanted).coerceIn(80.0, 140.0) - goal) * .1
+            return
+        }
+        val both = m.iso != null && m.shutterNs != null
+        val off = LightMeter.stopsOff(luma, if (both) goal else goal * wanted)
+        meter.value = off.toFloat()
+        if (both || m.locked) return
+        val now = ExposureScale.resolve(m.iso, m.shutterNs, metered, isoRange, shutterRange) ?: return
+        // Longer than a quarter of a second nobody can hold still, so the picture gets darker instead.
+        val next = LightMeter.follow(now, m.iso != null, off, isoRange, shutterRange.first..minOf(shutterRange.last, ExposureScale.SECOND / 4))
+        if (next != now) { metered = next; apply(m) }
+    }
+
     fun apply(next: Manual) {
         manual = next
         val camera = camera ?: return
@@ -233,6 +265,7 @@ class CameraController(private val context: Context, private val view: PreviewVi
             options.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, exposure.iso)
             options.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, exposure.shutterNs)
         }
+        if (exposure == null && next.locked) options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, true)
         if (next.focus != null && nearest > 0f) {
             options.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
             // Most of the visible change happens close by, so give near distances more of the slider.

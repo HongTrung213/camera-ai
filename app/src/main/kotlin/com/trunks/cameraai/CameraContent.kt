@@ -35,7 +35,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,11 +65,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.trunks.cameraai.imaging.Bokeh
-import com.trunks.cameraai.imaging.ExposureScale
+import com.trunks.cameraai.imaging.ColorAdvice
+import com.trunks.cameraai.imaging.FocalAdvice
 import com.trunks.cameraai.imaging.Hint
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Quad
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -86,6 +85,14 @@ data class CameraUi(
     val tilt: Float? = null,
     val page: Quad? = null,
     val suggested: Look? = null,
+    val thumbs: Map<Look, Bitmap> = emptyMap(),
+    /** The assistant's proposals for the picture on screen. */
+    val color: ColorAdvice? = null,
+    val focal: FocalAdvice? = null,
+    /** The colour proposal the user accepted. */
+    val taken: ColorAdvice? = null,
+    /** Stops above or below the right exposure while the user sets it. */
+    val meter: Float? = null,
     val histogram: FloatArray? = null,
     val peaks: Bitmap? = null,
     val flash: Boolean = false,
@@ -114,39 +121,56 @@ class CameraActions(
     val shoot: () -> Unit = {}, val mode: (CameraMode) -> Unit = {}, val flip: () -> Unit = {}, val flash: () -> Unit = {},
     val timer: () -> Unit = {}, val settings: (Settings) -> Unit = {}, val pick: () -> Unit = {}, val openLast: () -> Unit = {},
     val openPages: () -> Unit = {}, val focal: (Int) -> Unit = {}, val manual: (Manual) -> Unit = {},
+    val takeColor: (ColorAdvice?) -> Unit = {},
 )
 
-enum class Dial(@param:StringRes val label: Int) { ISO(R.string.dial_iso), SHUTTER(R.string.dial_shutter), EV(R.string.dial_ev), FOCUS(R.string.dial_focus), BALANCE(R.string.dial_balance), LOOK(R.string.dial_look) }
+enum class Dial(@param:StringRes val label: Int) { SHUTTER(R.string.dial_shutter), ISO(R.string.dial_iso), EV(R.string.dial_ev), FOCUS(R.string.dial_focus), BALANCE(R.string.dial_balance), LOOK(R.string.dial_look) }
 
-private val Shade = Color(0xB310120E)
+internal val Shade = Color(0xB310120E)
 
 @Composable
-fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null, preview: @Composable BoxScope.() -> Unit) {
+fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null, startFn: Boolean = false, preview: @Composable BoxScope.() -> Unit) {
     var dial by remember { mutableStateOf(startDial) }
     var more by remember { mutableStateOf(false) }
+    var fn by remember { mutableStateOf(startFn) }
+    /** Whether the viewfinder shows its readings, or only the picture. */
+    var info by remember { mutableStateOf(true) }
+    var strengthOpen by remember { mutableStateOf(false) }
+    val pro = ui.mode == CameraMode.MANUAL
+    val clean = pro && !info
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        TopBar(ui, actions) { more = true }
+        if (pro) ProTopBar(ui, actions, info, { info = !info }, fn, { fn = !fn }, { dial = it; fn = false }) { more = true } else TopBar(ui, actions) { more = true }
         // The controls get their room first; on a short screen the preview shrinks instead of the shutter button.
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
             Box(Modifier.aspectRatio(3 / 4f).clip(RoundedCornerShape(20.dp)).background(Color.Black)) {
                 preview()
                 ui.peaks?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                Guides(ui)
+                if (!clean) Guides(ui)
                 Column(Modifier.align(Alignment.TopCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Notices(ui)
+                    if (pro && info) ViewfinderLine(ui, Modifier.padding(bottom = 6.dp))
+                    Notices(ui, hints = !pro)
                 }
                 Column(Modifier.align(Alignment.BottomCenter).padding(10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-                    if (ui.mode == CameraMode.MANUAL) dial?.let { DialPanel(it, ui, actions) }
+                    if (pro && info && !fn && ui.manual.program == Program.MANUAL && ui.meter != null) ExposureMeter(ui.meter)
+                    if (pro) { if (fn) FnPanel(ui, actions) else dial?.let { DialPanel(it, ui, actions) } }
+                    if (ui.mode.hasLooks && strengthOpen && ui.settings.look != Look.NONE) {
+                        StrengthRow(ui.settings.strength, Modifier.fillMaxWidth().background(Shade, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp)) { actions.settings(ui.settings.copy(strength = it)) }
+                    }
+                    if (ui.mode == CameraMode.AI) ui.focal?.let { FocalTip(it, actions.focal) }
                     if (!ui.mode.isScan && ui.stops.isNotEmpty()) FocalRow(ui, actions.focal)
                 }
                 if (ui.countdown > 0) Text("${ui.countdown}", Modifier.align(Alignment.Center), Color.White, fontSize = 96.sp, fontWeight = FontWeight.Light)
             }
         }
-        Box(Modifier.fillMaxWidth().height(60.dp), Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(if (ui.mode == CameraMode.AI) 100.dp else if (ui.mode.hasLooks) 88.dp else 60.dp), Alignment.Center) {
             when (ui.mode) {
-                CameraMode.PHOTO, CameraMode.NIGHT -> LookRow(ui, actions)
+                CameraMode.AI -> AiPanel(ui, actions)
+                CameraMode.PHOTO, CameraMode.NIGHT -> LookStrip(ui.thumbs, ui.settings.look, ui.suggested) {
+                    // A second tap on the chosen look opens its strength.
+                    if (it == ui.settings.look) strengthOpen = !strengthOpen else actions.settings(ui.settings.copy(look = it))
+                }
                 CameraMode.PORTRAIT -> PortraitRow(ui.settings, actions.settings)
-                CameraMode.MANUAL -> DialRow(ui, dial) { dial = if (dial == it) null else it }
+                CameraMode.MANUAL -> DialRow(ui, dial.takeIf { !fn }) { dial = if (dial == it && !fn) null else it; fn = false }
                 CameraMode.DOCUMENT -> TextButton({ actions.settings(ui.settings.copy(autoScan = !ui.settings.autoScan)) }) {
                     Text(stringResource(if (ui.settings.autoScan) R.string.auto_scan_on else R.string.auto_scan_off), color = pick(ui.settings.autoScan))
                 }
@@ -161,13 +185,19 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                 Box(Modifier.bringIntoViewRequester(bring)) { Choice(stringResource(m.label), m == ui.mode) { actions.mode(m) } }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(24.dp, 6.dp, 24.dp, 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Box(Modifier.size(80.dp, 56.dp), Alignment.CenterStart) {
+        Row(Modifier.fillMaxWidth().padding(if (pro) 14.dp else 24.dp, 6.dp, if (pro) 14.dp else 24.dp, 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Box(Modifier.size(if (pro) 56.dp else 80.dp, 56.dp), Alignment.CenterStart) {
                 if (!ui.mode.isScan) LastShotButton(ui.lastShot, actions.openLast)
                 else if (ui.pageCount > 0) TextButton(actions.openPages) { Text(stringResource(R.string.pages_so_far, ui.pageCount), maxLines = 1) }
             }
+            if (pro) TextKey("AEL", ui.manual.locked, enabled = ui.manual.program != Program.MANUAL) { actions.manual(ui.manual.copy(locked = !ui.manual.locked)) }
             ShutterButton(ui.busy || ui.countdown > 0, actions.shoot)
-            Box(Modifier.size(80.dp, 56.dp), Alignment.CenterEnd) {
+            if (pro) TextKey(if (ui.manual.focus == null) "AF" else "MF", ui.manual.focus != null, enabled = ui.abilities.focus) {
+                actions.manual(ui.manual.copy(focus = if (ui.manual.focus == null) 0f else null))
+                dial = if (ui.manual.focus == null) Dial.FOCUS else null
+                fn = false
+            }
+            Box(Modifier.size(if (pro) 56.dp else 80.dp, 56.dp), Alignment.CenterEnd) {
                 IconButton(actions.flip, Modifier.size(56.dp)) { Icon(painterResource(R.drawable.ic_flip), stringResource(R.string.switch_camera), Modifier.size(28.dp)) }
             }
         }
@@ -177,6 +207,7 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
 
 private val CameraMode.label: Int
     @StringRes get() = when (this) {
+        CameraMode.AI -> R.string.mode_ai
         CameraMode.PHOTO -> R.string.mode_photo
         CameraMode.PORTRAIT -> R.string.mode_portrait
         CameraMode.NIGHT -> R.string.mode_night
@@ -204,9 +235,13 @@ val Look.label: Int
         Look.FADED -> R.string.look_faded
         Look.MONO -> R.string.look_mono
         Look.MONO_HARD -> R.string.look_mono_hard
+        Look.CLEAR -> R.string.look_clear
+        Look.CINEMA_DAY -> R.string.look_cinema_day
+        Look.MONO_WARM -> R.string.look_mono_warm
+        Look.MONO_COOL -> R.string.look_mono_cool
     }
 
-private val WhiteBalance.label: Int
+internal val WhiteBalance.label: Int
     @StringRes get() = when (this) {
         WhiteBalance.AUTO -> R.string.auto
         WhiteBalance.LAMP -> R.string.wb_lamp
@@ -217,10 +252,10 @@ private val WhiteBalance.label: Int
     }
 
 @Composable
-private fun pick(on: Boolean) = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+internal fun pick(on: Boolean) = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
 
 @Composable
-private fun Choice(text: String, selected: Boolean, onClick: () -> Unit) = Text(
+internal fun Choice(text: String, selected: Boolean, onClick: () -> Unit) = Text(
     text,
     Modifier.clip(CircleShape).selectable(selected, role = Role.Tab, onClick = onClick).padding(14.dp, 12.dp),
     color = pick(selected), fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, style = MaterialTheme.typography.bodyMedium,
@@ -235,11 +270,7 @@ private fun TopBar(ui: CameraUi, actions: CameraActions, onMore: () -> Unit) {
         TextButton(actions.timer) { Text(if (ui.timer == 0) stringResource(R.string.timer_off) else stringResource(R.string.timer_on, ui.timer), color = pick(ui.timer > 0)) }
         if (!ui.mode.isScan) {
             TextButton({ actions.settings(ui.settings.copy(shape = Shape.entries[(ui.settings.shape.ordinal + 1) % Shape.entries.size])) }) { Text(ui.settings.shape.label, color = pick(ui.settings.shape != Shape.FOUR_THREE)) }
-            if (ui.mode == CameraMode.MANUAL) {
-                TextButton({ actions.settings(ui.settings.copy(raw = !ui.settings.raw)) }, enabled = ui.rawAble != false) { Text("RAW", color = if (ui.rawAble == false) MaterialTheme.colorScheme.outline else pick(ui.settings.raw)) }
-            } else {
-                TextButton({ actions.settings(ui.settings.copy(frame = !ui.settings.frame)) }) { Text(stringResource(R.string.frame), color = pick(ui.settings.frame)) }
-            }
+            TextButton({ actions.settings(ui.settings.copy(frame = !ui.settings.frame)) }) { Text(stringResource(R.string.frame), color = pick(ui.settings.frame)) }
         }
         IconButton(actions.pick) { Icon(painterResource(R.drawable.ic_photos), stringResource(R.string.open_photo)) }
         IconButton(onMore) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more)) }
@@ -265,16 +296,6 @@ private fun FocalRow(ui: CameraUi, onPick: (Int) -> Unit) {
 }
 
 @Composable
-private fun LookRow(ui: CameraUi, actions: CameraActions, modifier: Modifier = Modifier) {
-    Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Look.entries.forEach { look ->
-            val star = if (look == ui.suggested && look != ui.settings.look) " ✦" else ""
-            Choice(stringResource(look.label) + star, look == ui.settings.look) { actions.settings(ui.settings.copy(look = look)) }
-        }
-    }
-}
-
-@Composable
 private fun PortraitRow(s: Settings, onChange: (Settings) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         APERTURES.forEach { f -> Choice("f/$f", f == s.aperture) { onChange(s.copy(aperture = f)) } }
@@ -292,82 +313,6 @@ val Bokeh.label: Int
         Bokeh.SOFT -> R.string.bokeh_soft
         Bokeh.HEXAGON -> R.string.bokeh_hexagon
     }
-
-@Composable
-private fun DialRow(ui: CameraUi, open: Dial?, onOpen: (Dial) -> Unit) {
-    val m = ui.manual
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
-        Dial.entries.forEach { d ->
-            val usable = when (d) {
-                Dial.ISO -> ui.abilities.isos.isNotEmpty()
-                Dial.SHUTTER -> ui.abilities.shutters.isNotEmpty()
-                Dial.EV -> !ui.abilities.ev.isEmpty() && ui.abilities.ev.first != ui.abilities.ev.last && !m.fixesExposure
-                Dial.FOCUS -> ui.abilities.focus
-                Dial.BALANCE -> ui.abilities.balances.size > 1
-                Dial.LOOK -> true
-            }
-            val value = when (d) {
-                Dial.ISO -> if (m.iso != null) "${m.iso}" else "A${ui.reading.iso.takeIf { it > 0 } ?: ""}"
-                Dial.SHUTTER -> if (m.shutterNs != null) ExposureScale.label(m.shutterNs) else "A" + (if (ui.reading.shutterNs > 0) " " + ExposureScale.label(ui.reading.shutterNs) else "")
-                Dial.EV -> "%+.1f".format(Locale.ROOT, m.ev * ui.abilities.evStep).replace("+0.0", "0")
-                Dial.FOCUS -> m.focus?.let { "${(it * 100).roundToInt()}" } ?: "AF"
-                Dial.BALANCE -> if (m.balance == WhiteBalance.AUTO) "A" else stringResource(m.balance.label)
-                Dial.LOOK -> stringResource(ui.settings.look.label)
-            }
-            Column(
-                Modifier.clip(RoundedCornerShape(12.dp)).selectable(d == open, usable, Role.Tab) { onOpen(d) }.padding(11.dp, 3.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val tone = if (!usable) MaterialTheme.colorScheme.outline else pick(d == open)
-                Text(stringResource(d.label), color = tone, fontSize = 11.sp, maxLines = 1)
-                Text(if (usable) value else "–", color = if (usable && d != open) MaterialTheme.colorScheme.onSurface else tone, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-            }
-        }
-    }
-}
-
-@Composable
-private fun DialPanel(dial: Dial, ui: CameraUi, actions: CameraActions) {
-    val m = ui.manual
-    val a = ui.abilities
-    Row(Modifier.fillMaxWidth().background(Shade, RoundedCornerShape(18.dp)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        when (dial) {
-            Dial.ISO -> {
-                Choice(stringResource(R.string.auto), m.iso == null) { actions.manual(m.copy(iso = null)) }
-                Steps(a.isos, m.iso ?: ui.reading.iso, { "$it" }, Modifier.weight(1f)) { actions.manual(m.copy(iso = it)) }
-            }
-            Dial.SHUTTER -> {
-                Choice(stringResource(R.string.auto), m.shutterNs == null) { actions.manual(m.copy(shutterNs = null)) }
-                Steps(a.shutters, m.shutterNs ?: ui.reading.shutterNs, ExposureScale::label, Modifier.weight(1f)) { actions.manual(m.copy(shutterNs = it)) }
-            }
-            Dial.EV -> {
-                Choice("0", m.ev == 0) { actions.manual(m.copy(ev = 0)) }
-                Steps(a.ev.toList(), m.ev, { "%+.1f".format(Locale.ROOT, it * a.evStep) }, Modifier.weight(1f)) { actions.manual(m.copy(ev = it)) }
-            }
-            Dial.FOCUS -> {
-                Choice("AF", m.focus == null) { actions.manual(m.copy(focus = null)) }
-                Text(stringResource(R.string.far), color = Color.White, fontSize = 12.sp)
-                Slider(m.focus ?: 0f, { actions.manual(m.copy(focus = it)) }, Modifier.weight(1f).padding(horizontal = 8.dp))
-                Text(stringResource(R.string.near), Modifier.padding(end = 8.dp), Color.White, fontSize = 12.sp)
-            }
-            Dial.BALANCE -> Row(Modifier.horizontalScroll(rememberScrollState())) {
-                a.balances.forEach { b -> Choice(stringResource(b.label), b == m.balance) { actions.manual(m.copy(balance = b)) } }
-            }
-            Dial.LOOK -> LookRow(ui, actions)
-        }
-    }
-}
-
-/** A slider that stops at each of [values] and shows the one under the finger. */
-@Composable
-private fun <T : Comparable<T>> Steps(values: List<T>, now: T, label: (T) -> String, modifier: Modifier, onChange: (T) -> Unit) where T : Number {
-    if (values.isEmpty()) return
-    val at = values.indices.minBy { abs(values[it].toDouble() - now.toDouble()) }
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Slider(at.toFloat(), { v -> v.roundToInt().let { if (it != at) onChange(values[it]) } }, Modifier.weight(1f).padding(horizontal = 6.dp), valueRange = 0f..values.lastIndex.toFloat().coerceAtLeast(1f))
-        Text(label(values[at]), Modifier.widthIn(min = 54.dp).padding(end = 8.dp), Color.White, textAlign = TextAlign.End, fontSize = 13.sp, maxLines = 1)
-    }
-}
 
 @Composable
 private fun ShutterButton(busy: Boolean, onClick: () -> Unit) {
@@ -393,12 +338,12 @@ private fun LastShotButton(shot: LastShot?, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Notices(ui: CameraUi) {
+private fun Notices(ui: CameraUi, hints: Boolean) {
     val good = ui.burst == 0 && if (ui.mode.isScan) ui.page != null else ui.hint == Hint.GOOD
     val hint = when {
         ui.burst > 0 -> stringResource(R.string.night_hold, ui.burst, ui.burstOf)
         ui.mode.isScan -> stringResource(if (ui.page == null) R.string.hint_find_page else if (ui.mode == CameraMode.DOCUMENT && ui.settings.autoScan) R.string.hint_hold_page else R.string.hint_page_found)
-        !ui.settings.coach || ui.hint == null -> null
+        !hints || !ui.settings.coach || ui.hint == null -> null
         else -> stringResource(ui.hint.label)
     }
     @Composable
@@ -409,7 +354,7 @@ private fun Notices(ui: CameraUi) {
     ui.message?.let { Chip(it, Color(0xE610120E), Color.White) }
     ui.task?.let { Chip(it, Shade, Color.White) }
     ui.lastShot?.progress?.let { Chip(stringResource(R.string.sharpening, (it * 100).toInt()), Shade, Color.White) }
-    if (!canPreviewLooks && !ui.mode.isScan && ui.settings.look != Look.NONE) Chip(stringResource(R.string.look_later), Shade, Color.White)
+    if (!canPreviewLooks && !ui.mode.isScan && (ui.settings.look != Look.NONE || ui.mode == CameraMode.AI && (ui.settings.aiAuto || ui.taken != null))) Chip(stringResource(R.string.look_later), Shade, Color.White)
 }
 
 private val Hint.label: Int
@@ -425,6 +370,11 @@ private val Hint.label: Int
         Hint.TILT_DOWN -> R.string.hint_tilt_down
         Hint.PAN_LEFT -> R.string.hint_pan_left
         Hint.PAN_RIGHT -> R.string.hint_pan_right
+        Hint.LOWER_TO_EYES -> R.string.hint_lower_eyes
+        Hint.RAISE_TO_EYES -> R.string.hint_raise_eyes
+        Hint.LOWER_TO_PET -> R.string.hint_lower_pet
+        Hint.LOOK_DOWN -> R.string.hint_look_down
+        Hint.FROM_ABOVE -> R.string.hint_from_above
         Hint.GOOD -> R.string.hint_good
     }
 

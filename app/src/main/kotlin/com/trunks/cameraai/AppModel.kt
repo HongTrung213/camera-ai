@@ -7,9 +7,9 @@ import android.net.Uri
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.core.content.edit
+import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.exifinterface.media.ExifInterface
 import com.trunks.cameraai.imaging.Bokeh
 import com.trunks.cameraai.imaging.Corner
 import com.trunks.cameraai.imaging.DocumentScanner
@@ -21,17 +21,18 @@ import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.ScanStyle
 import com.trunks.cameraai.imaging.Sharpness
 import com.trunks.cameraai.imaging.shrink
+import java.io.File
+import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.opencv.core.Mat
-import java.io.File
-import java.io.IOException
-import java.util.UUID
 
 sealed interface Screen {
     data object Camera : Screen
@@ -40,9 +41,11 @@ sealed interface Screen {
 }
 
 enum class CameraMode {
-    PHOTO, PORTRAIT, NIGHT, MANUAL, DOCUMENT, CARD;
+    AI, PHOTO, PORTRAIT, NIGHT, MANUAL, DOCUMENT, CARD;
 
     val isScan get() = this == DOCUMENT || this == CARD
+    /** Whether the strip of looks is on the main screen. */
+    val hasLooks get() = this == PHOTO || this == NIGHT
 }
 
 /** Choices that are remembered between sessions. */
@@ -51,6 +54,9 @@ data class Settings(
     val peaks: Boolean = true, val autoScan: Boolean = true, val frame: Boolean = false, val frameName: String = "",
     val shape: Shape = Shape.FOUR_THREE, val look: Look = Look.NONE,
     val stamp: Boolean = false, val raw: Boolean = false, val aperture: Float = 2f, val bokeh: Bokeh = Bokeh.ROUND,
+    val strength: Float = 1f,
+    /** In the AI mode: colour the picture by itself, or only propose it. */
+    val aiAuto: Boolean = true,
 )
 
 /** [turns] is in clockwise quarter turns. A card has its two sides printed together on one sheet. */
@@ -85,6 +91,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     val message = MutableStateFlow<Message?>(null)
 
+    /** Presses of the volume keys, which work as the shutter button. */
+    val shutterKey = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
     init {
         // Page photos left over from a closed session.
         app.cacheDir.listFiles { f -> f.name.startsWith("page_") || f.name.startsWith("shot_") }?.forEach { it.delete() }
@@ -100,6 +109,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             putBoolean("frame", next.frame); putString("frameName", next.frameName)
             putString("shape", next.shape.name); putString("look", next.look.name)
             putBoolean("stamp", next.stamp); putBoolean("raw", next.raw); putFloat("aperture", next.aperture); putString("bokeh", next.bokeh.name)
+            putFloat("strength", next.strength); putBoolean("aiAuto", next.aiAuto)
         }
     }
 
@@ -113,6 +123,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             Look.entries.find { it.name == store.getString("look", null) } ?: d.look,
             store.getBoolean("stamp", d.stamp), store.getBoolean("raw", d.raw), store.getFloat("aperture", d.aperture),
             Bokeh.entries.find { it.name == store.getString("bokeh", null) } ?: d.bokeh,
+            store.getFloat("strength", d.strength), store.getBoolean("aiAuto", d.aiAuto),
         )
     }
 
@@ -130,7 +141,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      * Saves the photo with the chosen shape, look and frame, or untouched when none is chosen. When something in it is
      * blurred, a sharpened copy is saved next to it.
      */
-    fun photoTaken(file: File, raw: File?, finish: Finish) = background(R.string.save_failed) {
+    fun photoTaken(file: File, raw: File?, finish: Finish, keepOriginal: Boolean = false) = background(R.string.save_failed) {
         if (raw != null) {
             // The JPEG must survive even when the raw file cannot be stored.
             try {
@@ -146,6 +157,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val photo = media.load(file)
         try {
             fun save(picture: Mat, suffix: String) = save(picture, finish, exif, suffix)
+            if (keepOriginal && !finish.isPlain) keep(file, photo, ORIGINAL)
             val first = if (finish.isPlain) keep(file, photo) else save(photo, "")
             file.delete()
             _lastShot.value = first

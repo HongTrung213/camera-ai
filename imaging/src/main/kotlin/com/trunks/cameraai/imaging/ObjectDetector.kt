@@ -46,6 +46,8 @@ data class Box(val left: Float, val top: Float, val right: Float, val bottom: Fl
 
 data class Detection(val box: Box, val classId: Int, val score: Float) {
     val isPerson get() = classId == 0
+    /** Furniture that other things stand on. It often fills the picture without being what the photo is about. */
+    val isBackdrop get() = classId == 13 || classId in 56..57 || classId in 59..60
 }
 
 /** YOLOX-Nano on ONNX Runtime. Takes 8-bit RGB images. Not thread safe. */

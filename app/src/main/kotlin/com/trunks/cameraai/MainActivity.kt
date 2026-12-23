@@ -1,6 +1,7 @@
 package com.trunks.cameraai
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,6 +14,16 @@ import org.opencv.android.OpenCVLoader
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
+
+    private fun isShutterKey(code: Int) = (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) && model.screen.value == Screen.Camera
+
+    override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
+        if (!isShutterKey(code)) return super.onKeyDown(code, event)
+        if (event.repeatCount == 0) model.shutterKey.tryEmit(Unit)
+        return true
+    }
+
+    override fun onKeyUp(code: Int, event: KeyEvent) = isShutterKey(code) || super.onKeyUp(code, event)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

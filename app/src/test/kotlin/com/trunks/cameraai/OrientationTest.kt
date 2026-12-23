@@ -22,4 +22,10 @@ class OrientationTest {
     }
 
     private fun rounded(b: Box) = listOf(b.left, b.top, b.right, b.bottom).map { Math.round(it * 1000) / 1000f }.let { Box(it[0], it[1], it[2], it[3]) }
+
+    @Test fun `pitch is zero when upright and down when flat`() {
+        assertEquals(0f, pitchOf(0f, 9.8f, 0f)!!, .1f)
+        assertEquals(-90f, pitchOf(0f, 0f, 9.8f)!!, .1f)
+        assertEquals(null, pitchOf(0f, 0f, 0f))
+    }
 }

@@ -31,6 +31,8 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
     var shown by mutableStateOf<Bitmap?>(null); private set
     var params by mutableStateOf(ColorParams()); private set
     var look by mutableStateOf(Look.NONE); private set
+    var strength by mutableStateOf(1f); private set
+    var thumbs by mutableStateOf<Map<Look, Bitmap>>(emptyMap()); private set
     /** Background blur, or null when it is off. */
     var portrait by mutableStateOf<PortraitSettings?>(null); private set
     var working by mutableStateOf(false); private set
@@ -61,6 +63,7 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
                     lock.withLock { full = photo; small = copy }
                     original = copy.toBitmap()
                     shown = original
+                    thumbs = LookThumbs().make(copy)
                     val all = app.engine.detect(copy)
                     found = all
                     blurred = Sharpness.blurredObjects(copy, all).toSet()
@@ -82,6 +85,11 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
 
     fun style(next: Look) {
         look = next
+        refresh()
+    }
+
+    fun strengthen(next: Float) {
+        strength = next
         refresh()
     }
 
@@ -122,9 +130,9 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
         return Portrait.render(photo, d, wanted).also { smallPortrait = wanted to it }
     }
 
-    private fun paint(photo: Mat, params: ColorParams, look: Look): Mat {
+    private fun paint(photo: Mat, params: ColorParams, look: Look, strength: Float): Mat {
         val adjusted = ColorAdjuster.apply(photo, params)
-        return look.apply(adjusted).also { adjusted.release() }
+        return look.apply(adjusted, strength).also { adjusted.release() }
     }
 
     fun auto() {
@@ -138,13 +146,13 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
     private fun refresh() {
         if (render?.isActive == true) return
         render = scope.launch {
-            var drawn: Triple<ColorParams, Look, PortraitSettings?>
+            var drawn: Choices
             do {
-                drawn = Triple(params, look, portrait)
+                drawn = Choices(params, look, strength, portrait)
                 shown = withContext(Dispatchers.Default) {
-                    lock.withLock { small?.let { s -> paint(base(s, drawn.third), drawn.first, drawn.second).let { m -> m.toBitmap().also { m.release() } } } }
+                    lock.withLock { small?.let { s -> paint(base(s, drawn.portrait), drawn.params, drawn.look, drawn.strength).let { m -> m.toBitmap().also { m.release() } } } }
                 } ?: shown
-            } while (drawn != Triple(params, look, portrait))
+            } while (drawn != Choices(params, look, strength, portrait))
         }
     }
 
@@ -211,7 +219,7 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
                         val d = depth
                         val wanted = portrait
                         val blurred = if (wanted != null && d != null) Portrait.render(photo, d, wanted) else null
-                        val done = paint(blurred ?: photo, params, look)
+                        val done = paint(blurred ?: photo, params, look, strength)
                         blurred?.release()
                         try { app.media.savePhoto(done, "_edit") } finally { done.release() }
                     }
@@ -238,4 +246,6 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
             }
         }
     }
+
+    private data class Choices(val params: ColorParams, val look: Look, val strength: Float, val portrait: PortraitSettings?)
 }

@@ -21,9 +21,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -69,14 +69,14 @@ data class EditorUi(
     val original: Bitmap? = null, val shown: Bitmap? = null, val params: ColorParams = ColorParams(), val look: Look = Look.NONE,
     val found: List<Detection> = emptyList(), val blurred: Set<Detection> = emptySet(), val selected: Detection? = null,
     val progress: Float? = null, val saving: Boolean = false, val canUndo: Boolean = false, val message: String? = null,
-    val portrait: PortraitSettings? = null, val working: Boolean = false,
+    val portrait: PortraitSettings? = null, val working: Boolean = false, val strength: Float = 1f, val thumbs: Map<Look, Bitmap> = emptyMap(),
 )
 
 class EditorActions(
     val back: () -> Unit = {}, val save: () -> Unit = {}, val share: () -> Unit = {}, val change: (ColorParams) -> Unit = {},
     val auto: () -> Unit = {}, val look: (Look) -> Unit = {}, val select: (Detection?) -> Unit = {}, val sharpen: (Detection?) -> Unit = {},
     val stop: () -> Unit = {}, val undo: () -> Unit = {},
-    val blur: (PortraitSettings?) -> Unit = {}, val startBlur: () -> Unit = {}, val focusOn: (Float, Float) -> Unit = { _, _ -> },
+    val blur: (PortraitSettings?) -> Unit = {}, val startBlur: () -> Unit = {}, val focusOn: (Float, Float) -> Unit = { _, _ -> }, val strength: (Float) -> Unit = {},
 )
 
 @Composable
@@ -94,12 +94,12 @@ fun EditorRoute(app: AppModel, uri: Uri) {
         EditorUi(
             editor.original, editor.shown, editor.params, editor.look, editor.found, editor.blurred, editor.selected,
             editor.progress, editor.saving, editor.canUndo, message?.let { stringResource(it.text, *it.args) },
-            editor.portrait, editor.working,
+            editor.portrait, editor.working, editor.strength, editor.thumbs,
         ),
         EditorActions(
             back, { editor.save() }, { editor.save { app.media.share(it, "image/jpeg") } }, editor::change, editor::auto, editor::style,
             { editor.selected = it }, editor::sharpen, editor::stopSharpening, editor::undo,
-            editor::blur, editor::startBlur, editor::focusOn,
+            editor::blur, editor::startBlur, editor::focusOn, editor::strengthen,
         ),
     )
 }
@@ -129,7 +129,7 @@ fun EditorContent(ui: EditorUi, actions: EditorActions, startTab: Int = 0) {
         }
         Box(Modifier.fillMaxWidth().height(264.dp)) {
             when (tab) {
-                0 -> ColorPanel(ui.params, ui.look, idle, actions)
+                0 -> ColorPanel(ui, idle, actions)
                 1 -> BlurPanel(ui, idle, actions)
                 else -> SharpenPanel(ui, idle, actions)
             }
@@ -175,13 +175,23 @@ private fun Photo(ui: EditorUi, picking: Boolean, focusing: Boolean, actions: Ed
 }
 
 @Composable
-private fun ColorPanel(p: ColorParams, look: Look, enabled: Boolean, actions: EditorActions) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+private fun ColorPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions) {
+    val p = ui.params
+    val look = ui.look
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+        LookStrip(ui.thumbs, look, null, enabled, actions.look)
+        Column(Modifier.padding(horizontal = 16.dp)) { Settings(p, look, ui.strength, enabled, actions) }
+    }
+}
+
+@Composable
+private fun Settings(p: ColorParams, look: Look, strength: Float, enabled: Boolean, actions: EditorActions) {
+    Column {
+        Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Button(actions.auto, enabled = enabled) { Text(stringResource(R.string.auto)) }
             FilterChip(p.isNeutral && look == Look.NONE, { actions.change(ColorParams()); actions.look(Look.NONE) }, { Text(stringResource(R.string.reset)) }, enabled = enabled)
-            Look.entries.drop(1).forEach { l -> FilterChip(l == look, { actions.look(l) }, { Text(stringResource(l.label)) }, enabled = enabled) }
         }
+        if (look != Look.NONE) StrengthRow(strength, enabled = enabled, onChange = actions.strength)
         Setting(R.string.exposure, p.exposure, enabled) { actions.change(p.copy(exposure = it)) }
         Setting(R.string.contrast, p.contrast, enabled) { actions.change(p.copy(contrast = it)) }
         Setting(R.string.highlights, p.highlights, enabled) { actions.change(p.copy(highlights = it)) }

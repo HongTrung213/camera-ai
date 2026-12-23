@@ -56,4 +56,16 @@ class CameraMathTest {
         trigger.next(null)
         assertTrue(List(5) { trigger.next(page) }.any { it })
     }
+
+    @Test fun `light meter settles on the right exposure`() {
+        // A picture two stops too dark at the start, for a pretend camera whose picture follows the usual curve.
+        var now = Exposure(100, ExposureScale.SECOND / 100)
+        val right = 400.0
+        repeat(20) {
+            val luma = 110 * Math.pow(now.iso / right, 1 / 2.2)
+            now = LightMeter.follow(now, fixesIso = false, LightMeter.stopsOff(luma, 110.0), 50..6400, 1000L..ExposureScale.SECOND)
+        }
+        assertEquals(right, now.iso.toDouble(), 50.0)
+        assertEquals(ExposureScale.SECOND / 100, now.shutterNs)
+    }
 }

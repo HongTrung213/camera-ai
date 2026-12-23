@@ -1,28 +1,34 @@
 package com.trunks.cameraai
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import com.trunks.cameraai.imaging.Advice
 import com.trunks.cameraai.imaging.Assist
 import com.trunks.cameraai.imaging.Box
+import com.trunks.cameraai.imaging.ColorAdvice
+import com.trunks.cameraai.imaging.ColorGuide
 import com.trunks.cameraai.imaging.CompositionCoach
 import com.trunks.cameraai.imaging.Corner
+import com.trunks.cameraai.imaging.Detection
 import com.trunks.cameraai.imaging.DocumentScanner
 import com.trunks.cameraai.imaging.Hint
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.Scene
+import com.trunks.cameraai.imaging.SceneKind
+import com.trunks.cameraai.imaging.Steady
 import com.trunks.cameraai.imaging.meanLuma
+import kotlin.math.abs
 import org.opencv.android.Utils
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.imgproc.Imgproc
-import kotlin.math.abs
 
 /** What the coach sees, with boxes in the frame as shown on screen. [target] is a point: a box without size. */
-class Sight(val advice: Advice, val subject: Box?, val target: Box?, val look: Look)
+class Sight(val advice: Advice, val subject: Box?, val target: Box?, val luma: Double, val color: ColorAdvice)
 
 data class Assists(val histogram: Boolean = false, val peaks: Boolean = false)
 class AssistFrame(val histogram: FloatArray?, val peaks: Bitmap?)
@@ -37,9 +43,16 @@ class FrameAnalyzer(
     private val onPage: (Quad?) -> Unit,
     private val assists: () -> Assists,
     private val onAssist: (AssistFrame) -> Unit,
+    private val wantsThumbs: () -> Boolean,
+    private val onThumbs: (Map<Look, Bitmap>) -> Unit,
 ) : ImageAnalysis.Analyzer {
     private var page: Quad? = null
     private var misses = 0
+    private val thumbs = LookThumbs()
+    private var thumbsAt = 0L
+    private val kind = Steady(SceneKind.OTHER, 3)
+    private var color: ColorAdvice? = null
+    private var colorAt = 0L
 
     override fun analyze(image: ImageProxy) = image.use {
         val upright = it.toUprightRgb()
@@ -49,6 +62,8 @@ class FrameAnalyzer(
             if (mode().isScan) onPage(steady(DocumentScanner.findPage(upright)))
             else {
                 assist(upright)
+                val now = SystemClock.elapsedRealtime()
+                if (now - thumbsAt > 700 && wantsThumbs()) { thumbsAt = now; onThumbs(thumbs.make(upright)) }
                 advise(upright)
             }
         } finally {
@@ -68,14 +83,27 @@ class FrameAnalyzer(
         val scene = portrait.turned(turns)
         val found = engine.detect(scene)
         val luma = meanLuma(scene)
-        val advice = CompositionCoach.advise(Scene(found, motion.roll, luma, motion.shake))
+        val advice = CompositionCoach.advise(Scene(found, motion.roll, luma, motion.shake, motion.pitch.takeIf { !mirrored() }))
+        val color = color(scene, found)
         scene.release()
         val box = advice.subject?.box
         // The guide to aim for, as a spot at the subject's own height.
         val target = if (box != null && (advice.hint == Hint.PAN_LEFT || advice.hint == Hint.PAN_RIGHT)) {
             advice.targetX?.let { Box(it, box.centerY, it, box.centerY).turnedBack(turns) }
         } else null
-        onAdvice(Sight(advice, box?.turnedBack(turns), target, Look.suggest(found, luma)))
+        onAdvice(Sight(advice, box?.turnedBack(turns), target, luma, color))
+    }
+
+    /** Colour changes slowly, so it is worked out a few times a second and moves there gently. */
+    private fun color(scene: Mat, found: List<Detection>): ColorAdvice {
+        val now = SystemClock.elapsedRealtime()
+        color?.let { if (now - colorAt < 350) return it }
+        colorAt = now
+        val fresh = ColorGuide.advise(scene, found)
+        val before = color
+        val steady = kind.next(fresh.kind)
+        val first = if (before == null) fresh.first else ColorGuide.ease(before.first, fresh.first)
+        return ColorAdvice(steady, first, ColorGuide.look(steady)).also { color = it }
     }
 
     private fun steady(found: Quad?): Quad? {

@@ -6,6 +6,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -20,6 +21,10 @@ class Motion(context: Context) : SensorEventListener {
 
     /** Clockwise quarter turns from upright portrait, 0..3. Keeps its last value while the phone lies flat. */
     @Volatile var quarterTurns = 0
+        private set
+
+    /** Where the back camera points: 0 is level, -90 straight down. Null until it is known. */
+    @Volatile var pitch: Float? = null
         private set
 
     @Volatile var shake = 0f
@@ -41,6 +46,7 @@ class Motion(context: Context) : SensorEventListener {
             return
         }
         roll = rollOf(x, y, z)
+        pitch = pitchOf(x, y, z)
         roll?.let { r ->
             // Switch only well past the halfway point, so the frame does not flip back and forth.
             val away = abs(((r - quarterTurns * 90f + 540f) % 360f) - 180f)
@@ -56,4 +62,10 @@ internal fun rollOf(x: Float, y: Float, z: Float): Float? {
     val length = sqrt(x * x + y * y + z * z)
     if (length < 1f || abs(z) / length > 0.87f) return null
     return Math.toDegrees(atan2(-x, y).toDouble()).toFloat()
+}
+
+/** The back camera looks down when the screen, and with it the third axis, points up. */
+internal fun pitchOf(x: Float, y: Float, z: Float): Float? {
+    val length = sqrt(x * x + y * y + z * z)
+    return if (length < 1f) null else -Math.toDegrees(asin((z / length).toDouble().coerceIn(-1.0, 1.0))).toFloat()
 }
