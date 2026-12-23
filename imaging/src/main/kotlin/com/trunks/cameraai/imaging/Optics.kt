@@ -46,6 +46,40 @@ object Optics {
     }
 }
 
+/**
+ * What the zoom control offers. All lengths are full-frame equivalents in millimetres.
+ *
+ * @param unit the main lens, which counts as 1×
+ * @param quick steps to tap
+ * @param marks every length with a name on the ring
+ */
+data class ZoomScale(val unit: Float, val min: Float, val max: Float, val quick: List<Float>, val marks: List<Float>) {
+    /** Phones round down: 75 mm on a 23 mm main lens is sold as 3.2×. */
+    fun label(mm: Float): String {
+        val tenths = ((mm / unit + .02f) * 10).toInt()
+        return if (tenths >= 100 || tenths % 10 == 0) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
+    }
+
+    /** Rests on a mark when [mm] is close to it. */
+    fun settle(mm: Float): Float = marks.minByOrNull { abs(log2(it / mm)) }?.takeIf { abs(log2(it / mm)) < .035f } ?: mm
+
+    companion object {
+        private const val MOST = 10f
+
+        fun of(lenses: List<Lens>): ZoomScale? {
+            val main = lenses.maxByOrNull { it.nativeMm.size } ?: return null
+            val unit = main.mainMm
+            val min = lenses.minOf { it.minMm }
+            val max = lenses.maxOf { it.maxMm }.coerceAtMost(unit * MOST)
+            if (max <= min) return null
+            fun pick(lengths: List<Float>, gap: Float) = lengths.fold(emptyList<Float>()) { have, mm -> if (mm in min..max && have.none { abs(it - mm) / mm < gap }) have + mm else have }
+            val natives = lenses.flatMap { it.nativeMm }
+            val quick = pick(listOf(unit) + natives + listOf(unit * 2, unit * 5), .15f).sorted()
+            return ZoomScale(unit, min, max, quick, pick(quick + Optics.stops(lenses).map { it.toFloat() } + unit * MOST, .06f).sorted())
+        }
+    }
+}
+
 /** Light settings: sensitivity and exposure time. */
 data class Exposure(val iso: Int, val shutterNs: Long)
 

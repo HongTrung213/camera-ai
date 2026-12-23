@@ -257,4 +257,5 @@
     <string name="hint_point_lower">Nâng máy lên cao, chúc xuống thêm</string>
     <string name="hint_point_higher">Hạ máy thấp xuống, ngẩng lên thêm</string>
     <string name="hint_find_subject">Đưa chủ thể vào khung mẫu</string>
+    <string name="zoom">Thu phóng</string>
 </resources>

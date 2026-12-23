@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -68,9 +67,9 @@ import com.trunks.cameraai.imaging.Lesson
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.SkillId
+import com.trunks.cameraai.imaging.ZoomScale
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
@@ -102,6 +101,7 @@ data class CameraUi(
     val pageCount: Int = 0,
     /** 0 when the front of a card is next, 1 when the back is. */
     val cardSide: Int = 0,
+    val zoom: ZoomScale? = null,
     val stops: List<Int> = emptyList(),
     val mm: Float = 0f,
     val manual: Manual = Manual(),
@@ -125,7 +125,7 @@ data class CameraUi(
 class CameraActions(
     val shoot: () -> Unit = {}, val mode: (CameraMode) -> Unit = {}, val flip: () -> Unit = {}, val flash: () -> Unit = {},
     val timer: () -> Unit = {}, val settings: (Settings) -> Unit = {}, val pick: () -> Unit = {}, val openLast: () -> Unit = {},
-    val openPages: () -> Unit = {}, val focal: (Int) -> Unit = {}, val manual: (Manual) -> Unit = {},
+    val openPages: () -> Unit = {}, val focal: (Int) -> Unit = {}, val zoom: (Float, Boolean) -> Unit = { _, _ -> }, val manual: (Manual) -> Unit = {},
     val takeColor: (ColorAdvice?) -> Unit = {}, val skill: (SkillId, Int) -> Unit = { _, _ -> }, val endSkill: () -> Unit = {},
 )
 
@@ -134,7 +134,7 @@ enum class Dial(@param:StringRes val label: Int) { SHUTTER(R.string.dial_shutter
 internal val Shade = Color(0xB30B0B0C)
 
 @Composable
-fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null, startFn: Boolean = false, preview: @Composable BoxScope.() -> Unit) {
+fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null, startFn: Boolean = false, startZoom: Boolean = false, preview: @Composable BoxScope.() -> Unit) {
     var picked by remember { mutableStateOf(startDial) }
     var more by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(startFn) }
@@ -144,6 +144,8 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
     var fresh by remember(ui.skill?.way) { mutableStateOf(true) }
     LaunchedEffect(ui.skill?.way) { delay(6000); fresh = false }
     var skills by remember { mutableStateOf(false) }
+    /** The zoom ring is in use, so the notes above it step aside. */
+    var zooming by remember { mutableStateOf(startZoom) }
     var strengthOpen by remember { mutableStateOf(false) }
     val pro = ui.mode == CameraMode.MANUAL
     val dial = picked?.takeIf { it != Dial.EV || ui.manual.program != Program.MANUAL } ?: ui.manual.program.dial
@@ -168,11 +170,11 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                             if ((ui.mode.hasLooks || ui.skill != null) && strengthOpen && ui.settings.look != Look.NONE) {
                                 StrengthRow(ui.settings.strength, Modifier.fillMaxWidth().background(Shade, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp)) { actions.settings(ui.settings.copy(strength = it)) }
                             }
-                            if (ui.skill != null && info && (fresh || ui.hint != Hint.GOOD)) SkillTip(ui.skill.way)
-                            if (ui.mode == CameraMode.LONG) TrailsSwitch(ui.settings, actions.settings)
-                            if (ui.mode == CameraMode.AI) ui.suggestedSkill?.let { SkillOffer(it) { actions.skill(it, 0) } }
-                            if (ui.mode == CameraMode.AI) ui.focal?.let { FocalTip(it, actions.focal) }
-                            if (!ui.mode.isScan && ui.stops.isNotEmpty()) FocalRow(ui, actions.focal)
+                            if (!zooming && ui.skill != null && info && (fresh || ui.hint != Hint.GOOD)) SkillTip(ui.skill.way)
+                            if (!zooming && ui.mode == CameraMode.LONG) TrailsSwitch(ui.settings, actions.settings)
+                            if (!zooming && ui.mode == CameraMode.AI) ui.suggestedSkill?.let { SkillOffer(it) { actions.skill(it, 0) } }
+                            if (!zooming && ui.mode == CameraMode.AI) ui.focal?.let { FocalTip(it, actions.focal) }
+                            if (!ui.mode.isScan && ui.zoom != null && ui.mm > 0) ZoomBar(ui.zoom, ui.mm, zooming, { zooming = it }, actions.zoom)
                         }
                     }
                     if (info && !ui.mode.isScan) ViewfinderLine(ui)
@@ -279,24 +281,6 @@ internal fun Choice(text: String, selected: Boolean, onClick: () -> Unit) = Text
     Modifier.clip(CircleShape).selectable(selected, role = Role.Tab, onClick = onClick).padding(14.dp, 12.dp),
     color = pick(selected), fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, style = MaterialTheme.typography.bodyMedium,
 )
-
-@Composable
-private fun FocalRow(ui: CameraUi, onPick: (Int) -> Unit) {
-    val current = ui.stops.minBy { abs(it - ui.mm) }
-    Row(Modifier.background(Shade, CircleShape).horizontalScroll(rememberScrollState()).padding(3.dp)) {
-        ui.stops.forEach { stop ->
-            val on = stop == current
-            // After a pinch the chip shows the exact length in between.
-            val text = if (on) "${ui.mm.roundToInt()}mm" else "$stop"
-            Text(
-                text,
-                Modifier.widthIn(min = 40.dp).clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
-                    .selectable(on, role = Role.RadioButton) { onPick(stop) }.padding(8.dp, 9.dp),
-                color = if (on) MaterialTheme.colorScheme.onPrimary else Color.White, textAlign = TextAlign.Center, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-            )
-        }
-    }
-}
 
 @Composable
 private fun PortraitRow(s: Settings, onChange: (Settings) -> Unit) {

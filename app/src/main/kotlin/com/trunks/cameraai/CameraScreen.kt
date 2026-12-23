@@ -74,6 +74,7 @@ import com.trunks.cameraai.imaging.Optics
 import com.trunks.cameraai.imaging.SkillId
 import com.trunks.cameraai.imaging.Steady
 import com.trunks.cameraai.imaging.SteadyTrigger
+import com.trunks.cameraai.imaging.ZoomScale
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -172,6 +173,15 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
         val choice = Optics.choose(lenses, target) ?: return
         mm = target
         if (choice.cameraId == cameraId) controller.zoom(choice.zoom) else cameraId = choice.cameraId
+    }
+
+    /** While the finger is on the ring the open camera goes as far as it can; another one is opened afterwards. */
+    fun zoomTo(target: Float, done: Boolean) {
+        val lens = lenses.find { it.cameraId == cameraId }
+        if (done || lens == null) goTo(target) else {
+            mm = target
+            controller.zoom(target / lens.mainMm)
+        }
     }
 
     val grade = when {
@@ -274,6 +284,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     val manualNow by rememberUpdatedState(manual)
     val settingsNow by rememberUpdatedState(settings)
     val stops = remember(lenses, front) { if (front) emptyList() else Optics.stops(lenses) }
+    val zoomScale = remember(lenses, front) { if (front) null else ZoomScale.of(lenses) }
     val stopsNow by rememberUpdatedState(stops)
     val mmNow by rememberUpdatedState(mm)
 
@@ -360,7 +371,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
         live.copy(
             mode = mode, settings = settings, flash = flash, timer = timer, countdown = countdown, busy = busy, lastShot = lastShot,
             pageCount = pages.size, cardSide = pages.count { it.card } % 2,
-            stops = stops, mm = mm, manual = manual, abilities = abilities, reading = reading,
+            stops = stops, zoom = zoomScale, mm = mm, manual = manual, abilities = abilities, reading = reading,
             rawAble = rawAble, burst = burst, burstOf = mode.shots, skill = active, task = task?.let { stringResource(it.text, *it.args) },
             thumbs = thumbs, taken = taken, meter = meter, focusSpot = focusSpot, quickEv = if (mode == CameraMode.MANUAL) manual.ev * abilities.evStep else quickEv, message = message?.let { stringResource(it.text, *it.args) },
         ),
@@ -375,6 +386,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             openLast = { lastShot?.takeIf { it.progress == null }?.let { model.open(Screen.Edit(it.uri)) } },
             openPages = { model.open(Screen.Scan) },
             focal = { goTo(it.toFloat()) },
+            zoom = ::zoomTo,
             manual = { manual = it },
             takeColor = { taken = it },
             skill = model::useSkill,

@@ -6,6 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -86,13 +88,14 @@ class ScreensTest {
 
     private val able = Abilities(listOf(50, 100, 200, 400, 800, 1600), listOf(1_000_000L, 8_000_000L, 16_666_666L), true, -6..6, 1 / 3f, WhiteBalance.entries)
     private val stops = listOf(15, 23, 35, 50, 75, 90, 120)
+    private val zoom = com.trunks.cameraai.imaging.ZoomScale.of(listOf(com.trunks.cameraai.imaging.Lens("0", 23f, listOf(12f, 23f, 75f), .52f, 30f)))
 
     @Test fun camera_manual() {
         var set = Manual()
         show("camera_manual") {
             CameraContent(
                 CameraUi(
-                    mode = CameraMode.MANUAL, settings = Settings(frame = true, shape = Shape.THREE_TWO, look = Look.TRUE_TONE), stops = stops, mm = 35f,
+                    mode = CameraMode.MANUAL, settings = Settings(frame = true, shape = Shape.THREE_TWO, look = Look.TRUE_TONE), stops = stops, zoom = zoom, mm = 35f,
                     manual = Manual(iso = 200), abilities = able, reading = Reading(200, 8_000_000L, 1.8f), histogram = FloatArray(64) { kotlin.math.abs(kotlin.math.sin(it / 9f)) },
                 ),
                 CameraActions(manual = { set = it }), startDial = Dial.ISO,
@@ -112,7 +115,7 @@ class ScreensTest {
     @Test fun camera_ai_auto() = show("camera_ai_auto") {
         CameraContent(
             CameraUi(
-                mode = CameraMode.AI, stops = stops, mm = 23f, hint = Hint.LOWER_TO_EYES, subject = Box(.12f, .03f, .85f, .98f), tilt = 0f,
+                mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.LOWER_TO_EYES, subject = Box(.12f, .03f, .85f, .98f), tilt = 0f,
                 color = ColorAdvice(SceneKind.PERSON, ColorParams(exposure = .3f, warmth = .2f), Look.PORTRAIT_FILM), focal = FocalAdvice(75, FocalReason.FACE_SHAPE),
             ),
             CameraActions(),
@@ -125,7 +128,7 @@ class ScreensTest {
         show("camera_ai_suggest") {
             CameraContent(
                 CameraUi(
-                    mode = CameraMode.AI, settings = Settings(aiAuto = false), stops = stops, mm = 23f, hint = Hint.LOOK_DOWN, subject = Box(.12f, .1f, .85f, .7f),
+                    mode = CameraMode.AI, settings = Settings(aiAuto = false), stops = stops, zoom = zoom, mm = 23f, hint = Hint.LOOK_DOWN, subject = Box(.12f, .1f, .85f, .7f),
                     color = ColorAdvice(SceneKind.FOOD, ColorParams(exposure = .3f, contrast = .2f), Look.WARM_FILM), focal = FocalAdvice(50, FocalReason.LESS_STRETCH),
                 ),
                 CameraActions(takeColor = { taken = it }, focal = { mm = it }),
@@ -139,14 +142,14 @@ class ScreensTest {
 
     @Test fun camera_looks() {
         val made = thumbs("coffee")
-        show("camera_looks") { CameraContent(CameraUi(stops = stops, mm = 23f, settings = Settings(look = Look.WARM_FILM, strength = .7f), thumbs = made, suggested = Look.VIVID), CameraActions()) { Scene("coffee") } }
+        show("camera_looks") { CameraContent(CameraUi(stops = stops, zoom = zoom, mm = 23f, settings = Settings(look = Look.WARM_FILM, strength = .7f), thumbs = made, suggested = Look.VIVID), CameraActions()) { Scene("coffee") } }
         rule.onNodeWithText("Phim ấm").performClick()
         rule.onNodeWithText("70%").assertIsDisplayed()
         rule.onRoot().captureRoboImage("build/screens/camera_looks.png", RoborazziOptions())
     }
 
     private val byHand = CameraUi(
-        mode = CameraMode.MANUAL, settings = Settings(raw = true), rawAble = true, stops = stops, mm = 35f, manual = Manual(iso = 200, shutterNs = 8_000_000L), abilities = able,
+        mode = CameraMode.MANUAL, settings = Settings(raw = true), rawAble = true, stops = stops, zoom = zoom, mm = 35f, manual = Manual(iso = 200, shutterNs = 8_000_000L), abilities = able,
         reading = Reading(200, 8_000_000L, 1.8f), meter = -.8f, tilt = 0f, histogram = FloatArray(64) { kotlin.math.abs(kotlin.math.sin(it / 9f)) },
     )
 
@@ -160,7 +163,7 @@ class ScreensTest {
     @Test fun mode_dial_turns() {
         var mode = CameraMode.PHOTO
         show("camera_focus") {
-            CameraContent(CameraUi(stops = stops, mm = 23f, reading = Reading(100, 8_000_000L, 1.8f), focusSpot = androidx.compose.ui.geometry.Offset(.4f, .4f), quickEv = 1f), CameraActions(mode = { mode = it })) { Scene("coffee") }
+            CameraContent(CameraUi(stops = stops, zoom = zoom, mm = 23f, reading = Reading(100, 8_000_000L, 1.8f), focusSpot = androidx.compose.ui.geometry.Offset(.4f, .4f), quickEv = 1f), CameraActions(mode = { mode = it })) { Scene("coffee") }
         }
         rule.onNodeWithText("Đêm").performClick()
         assertEquals(CameraMode.NIGHT, mode)
@@ -190,7 +193,7 @@ class ScreensTest {
     }
 
     @Test fun camera_target() = show("camera_target") {
-        CameraContent(CameraUi(hint = Hint.PAN_RIGHT, subject = Box(.6f, .2f, .98f, .7f), target = Box(.667f, .45f, .667f, .45f), stops = stops, mm = 23f, suggested = Look.WARM_FILM, tilt = 0f), CameraActions()) { Scene("coffee") }
+        CameraContent(CameraUi(hint = Hint.PAN_RIGHT, subject = Box(.6f, .2f, .98f, .7f), target = Box(.667f, .45f, .667f, .45f), stops = stops, zoom = zoom, mm = 23f, suggested = Look.WARM_FILM, tilt = 0f), CameraActions()) { Scene("coffee") }
     }
 
     @Test fun camera_card() = show("camera_card") {
@@ -235,19 +238,19 @@ class ScreensTest {
 
     @Test @Config(sdk = [35], qualifiers = "vi-w360dp-h640dp-xhdpi", application = android.app.Application::class)
     fun small_manual() {
-        show("small_manual") { CameraContent(CameraUi(mode = CameraMode.MANUAL, stops = stops, mm = 23f, abilities = able), CameraActions(), startDial = Dial.FOCUS) { Scene("coffee") } }
+        show("small_manual") { CameraContent(CameraUi(mode = CameraMode.MANUAL, stops = stops, zoom = zoom, mm = 23f, abilities = able), CameraActions(), startDial = Dial.FOCUS) { Scene("coffee") } }
         rule.onNodeWithContentDescription("Chụp").assertIsDisplayed()
     }
 
     @Test fun camera_portrait() {
         var s = Settings()
-        show("camera_portrait") { CameraContent(CameraUi(mode = CameraMode.PORTRAIT, stops = stops, mm = 50f, hint = Hint.GOOD, subject = Box(.12f, .03f, .85f, .98f), task = "Đang xóa phông…"), CameraActions(settings = { s = it })) { Scene("astronaut") } }
+        show("camera_portrait") { CameraContent(CameraUi(mode = CameraMode.PORTRAIT, stops = stops, zoom = zoom, mm = 50f, hint = Hint.GOOD, subject = Box(.12f, .03f, .85f, .98f), task = "Đang xóa phông…"), CameraActions(settings = { s = it })) { Scene("astronaut") } }
         rule.onNodeWithText("f/1.4").performClick()
         assertEquals(1.4f, s.aperture)
     }
 
     @Test fun camera_night() = show("camera_night") {
-        CameraContent(CameraUi(mode = CameraMode.NIGHT, stops = stops, mm = 23f, burst = 3, burstOf = 8, busy = true, settings = Settings(look = Look.CINEMA_NIGHT)), CameraActions()) { Scene("coffee") }
+        CameraContent(CameraUi(mode = CameraMode.NIGHT, stops = stops, zoom = zoom, mm = 23f, burst = 3, burstOf = 8, busy = true, settings = Settings(look = Look.CINEMA_NIGHT)), CameraActions()) { Scene("coffee") }
     }
 
     @Test fun editor_blur() = show("editor_blur") {
@@ -309,7 +312,7 @@ class ScreensTest {
         var look: Look? = null
         show("skill_food") {
             CameraContent(
-                CameraUi(settings = Settings().with(active.skill, active.way), skill = active, lesson = lesson(active, cup, -12f), hint = Hint.POINT_LOWER, subject = cup, tilt = 1f, stops = stops, mm = 50f, thumbs = thumbs("coffee")),
+                CameraUi(settings = Settings().with(active.skill, active.way), skill = active, lesson = lesson(active, cup, -12f), hint = Hint.POINT_LOWER, subject = cup, tilt = 1f, stops = stops, zoom = zoom, mm = 50f, thumbs = thumbs("coffee")),
                 CameraActions(skill = { _, i -> picked = i }, settings = { look = it.look }),
             ) { Scene("coffee") }
         }
@@ -326,7 +329,7 @@ class ScreensTest {
         show("skill_portrait") {
             CameraContent(
                 CameraUi(
-                    mode = CameraMode.PORTRAIT, settings = Settings().with(active.skill, active.way), skill = active, hint = Hint.GOOD, subject = person, tilt = 0f, stops = stops, mm = 75f, thumbs = thumbs("astronaut"),
+                    mode = CameraMode.PORTRAIT, settings = Settings().with(active.skill, active.way), skill = active, hint = Hint.GOOD, subject = person, tilt = 0f, stops = stops, zoom = zoom, mm = 75f, thumbs = thumbs("astronaut"),
                     lesson = SkillCoach.teach(active.way.goal, com.trunks.cameraai.imaging.Scene(listOf(Detection(person, 0, .9f)), 0f, 120.0, 0f, 0f), false),
                 ), CameraActions(),
             ) { Scene("astronaut") }
@@ -337,7 +340,7 @@ class ScreensTest {
     @Test @Config(qualifiers = "vi-w360dp-h640dp-xhdpi") fun small_skill_trails() {
         val active = using(SkillId.NIGHT_CITY, 1)
         show("small_skill") {
-            CameraContent(CameraUi(mode = CameraMode.LONG, settings = Settings().with(active.skill, active.way), skill = active, lesson = lesson(active, null, 0f), hint = Hint.GOOD, tilt = 0f, stops = stops, mm = 23f), CameraActions()) { Scene("coffee") }
+            CameraContent(CameraUi(mode = CameraMode.LONG, settings = Settings().with(active.skill, active.way), skill = active, lesson = lesson(active, null, 0f), hint = Hint.GOOD, tilt = 0f, stops = stops, zoom = zoom, mm = 23f), CameraActions()) { Scene("coffee") }
         }
     }
 
@@ -359,7 +362,7 @@ class ScreensTest {
         var picked: SkillId? = null
         show("ai_skill") {
             CameraContent(
-                CameraUi(mode = CameraMode.AI, stops = stops, mm = 23f, hint = Hint.LOOK_DOWN, suggestedSkill = SkillId.FOOD, focal = FocalAdvice(50, FocalReason.LESS_STRETCH), color = ColorAdvice(SceneKind.FOOD, ColorParams(), Look.VIVID)),
+                CameraUi(mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.LOOK_DOWN, suggestedSkill = SkillId.FOOD, focal = FocalAdvice(50, FocalReason.LESS_STRETCH), color = ColorAdvice(SceneKind.FOOD, ColorParams(), Look.VIVID)),
                 CameraActions(skill = { id, _ -> picked = id }),
             ) { Scene("coffee") }
         }
@@ -367,7 +370,22 @@ class ScreensTest {
         assertEquals(SkillId.FOOD, picked)
     }
 
-    @Test fun mode_long() = show("mode_long") { CameraContent(CameraUi(mode = CameraMode.LONG, stops = stops, mm = 23f, burst = 5, burstOf = 16, busy = true, thumbs = thumbs("coffee")), CameraActions()) { Scene("coffee") } }
+    @Test fun mode_long() = show("mode_long") { CameraContent(CameraUi(mode = CameraMode.LONG, stops = stops, zoom = zoom, mm = 23f, burst = 5, burstOf = 16, busy = true, thumbs = thumbs("coffee")), CameraActions()) { Scene("coffee") } }
 
-    @Test fun mode_hdr() = show("mode_hdr") { CameraContent(CameraUi(mode = CameraMode.HDR, stops = stops, mm = 23f, thumbs = thumbs("coffee"), hint = Hint.GOOD), CameraActions()) { Scene("coffee") } }
+    @Test fun mode_hdr() = show("mode_hdr") { CameraContent(CameraUi(mode = CameraMode.HDR, stops = stops, zoom = zoom, mm = 23f, thumbs = thumbs("coffee"), hint = Hint.GOOD), CameraActions()) { Scene("coffee") } }
+
+    @Test fun zoom_ring() = show("zoom_ring") { CameraContent(CameraUi(stops = stops, zoom = zoom, mm = 23f, thumbs = thumbs("coffee")), CameraActions(), startZoom = true) { Scene("coffee") } }
+    @Test fun zoom_ring_between() = show("zoom_ring_mid") { CameraContent(CameraUi(stops = stops, zoom = zoom, mm = 60f, thumbs = thumbs("coffee")), CameraActions(), startZoom = true) { Scene("coffee") } }
+
+    @Test fun zoom_by_tap_and_slide() {
+        val asked = ArrayList<Pair<Float, Boolean>>()
+        var mm by androidx.compose.runtime.mutableFloatStateOf(23f)
+        rule.setContent { CameraAiTheme { CameraContent(CameraUi(stops = stops, zoom = zoom, mm = mm), CameraActions(zoom = { to, done -> mm = to; asked += to to done })) { Scene("coffee") } } }
+        rule.onNodeWithText("3.2").performClick()
+        assertEquals(75f to true, asked.last())
+        rule.onNodeWithContentDescription("Thu phóng").performTouchInput { swipeLeft() }
+        rule.waitForIdle()
+        assertTrue(asked.last().second)
+        assertTrue(asked.last().first > 75f)
+    }
 }

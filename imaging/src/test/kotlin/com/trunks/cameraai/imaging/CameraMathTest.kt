@@ -29,6 +29,16 @@ class CameraMathTest {
         assertEquals("0", Optics.choose(listOf(tele, joined), 15f)!!.cameraId)
     }
 
+    @Test fun `zoom scale of a phone with three lenses`() {
+        for (lenses in listOf(listOf(joined), listOf(main, tele, wide))) {
+            val z = ZoomScale.of(lenses)!!
+            assertEquals(listOf("0.6", "1", "2", "3.2", "5"), z.quick.map(z::label))
+            assertEquals(75f, z.settle(76f), .01f)
+            assertEquals(60f, z.settle(60f), .01f)
+        }
+        assertNull(ZoomScale.of(emptyList()))
+    }
+
     @Test fun `equivalent focal length`() = assertEquals(23f, Optics.equivalentMm(6.8f, 10.24f, 7.68f), .3f)
 
     @Test fun `fixing one exposure value keeps the brightness`() {
