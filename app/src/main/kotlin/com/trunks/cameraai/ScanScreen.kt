@@ -1,8 +1,24 @@
 package com.trunks.cameraai
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.LocalContext
+import com.trunks.cameraai.imaging.IdCard
+import org.opencv.core.Core
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -61,19 +77,36 @@ import kotlinx.coroutines.withContext
 import org.opencv.core.Mat
 
 data class ScanUi(
-    val index: Int, val count: Int, val style: ScanStyle, val adjusting: Boolean = false, val saving: Boolean = false, val message: String? = null,
+    val index: Int, val count: Int, val style: ScanStyle, val adjusting: Boolean = false, val saving: Boolean = false, val reading: Boolean = false,
+    val mark: String = "", val text: String? = null, val message: String? = null,
 )
 
 class ScanActions(
     val back: () -> Unit = {}, val adjust: () -> Unit = {}, val style: (ScanStyle) -> Unit = {}, val add: () -> Unit = {},
-    val delete: () -> Unit = {}, val pdf: () -> Unit = {}, val images: () -> Unit = {}, val share: () -> Unit = {},
+    val delete: () -> Unit = {}, val rotate: () -> Unit = {}, val read: () -> Unit = {}, val mark: (String) -> Unit = {}, val photos: () -> Unit = {},
+    val copyText: (String) -> Unit = {}, val shareText: (String) -> Unit = {}, val closeText: () -> Unit = {}, val pdf: () -> Unit = {}, val images: () -> Unit = {}, val share: () -> Unit = {},
 )
 
 private fun render(app: AppModel, page: ScanPage, longSide: Int): Mat {
     val photo = app.media.load(page.file, longSide)
     val flat = DocumentScanner.flatten(photo, page.quad)
     photo.release()
+    if (page.turns % 4 != 0) Core.rotate(flat, flat, page.turns % 4 - 1) // OpenCV numbers its turns from 0
     return DocumentScanner.enhance(flat, page.style).also { flat.release() }
+}
+
+/** What gets saved: one picture per page, with both sides of a card together on one sheet. */
+private fun sheets(app: AppModel, pages: List<ScanPage>): Sequence<Mat> = sequence {
+    var i = 0
+    while (i < pages.size) {
+        val page = render(app, pages[i], Media.MAX_SIDE)
+        val sheet = if (pages[i].card) {
+            val back = pages.getOrNull(i + 1)?.takeIf { it.card }?.let { i++; render(app, it, Media.MAX_SIDE) }
+            IdCard.sheet(listOfNotNull(page, back)).also { page.release(); back?.release() }
+        } else page
+        yield(sheet.withMark(app.mark.value).also { sheet.release() })
+        i++
+    }
 }
 
 @Composable
@@ -92,6 +125,30 @@ fun ScanRoute(app: AppModel) {
     val back = { if (adjusting != null) adjusting = null else app.leaveScan() }
     BackHandler(onBack = back)
 
+    val context = LocalContext.current
+    val mark by app.mark.collectAsStateWithLifecycle()
+    var reading by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf<String?>(null) }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { it.forEach(app::importPage) }
+
+    fun read() {
+        if (reading) return
+        reading = true
+        scope.launch {
+            try {
+                // Grey reads best, whatever style the page is shown in.
+                text = app.engine.readText(pages.asSequence().map { render(app, it.copy(style = ScanStyle.GRAY), Media.MAX_SIDE) })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(AppModel.TAG, "read text", e)
+                app.message.value = Message(R.string.text_failed)
+            } finally {
+                reading = false
+            }
+        }
+    }
+
     fun save(work: () -> Unit) {
         if (saving) return
         saving = true
@@ -109,10 +166,10 @@ fun ScanRoute(app: AppModel) {
         }
     }
 
-    fun pdf() = app.media.savePdf(pages.map { p -> render(app, p, Media.MAX_SIDE).let { m -> m.toJpegPage().also { m.release() } } })
+    fun pdf() = app.media.savePdf(sheets(app, pages).map { m -> m.toJpegPage().also { m.release() } }.toList())
 
     ScanContent(
-        ScanUi(pager.currentPage, pages.size, page.style, adjusting != null, saving, message?.let { stringResource(it.text, *it.args) }),
+        ScanUi(pager.currentPage, pages.size, page.style, adjusting != null, saving, reading, mark, text, message?.let { stringResource(it.text, *it.args) }),
         ScanActions(
             back = back,
             adjust = {
@@ -122,10 +179,21 @@ fun ScanRoute(app: AppModel) {
             style = { app.changePage(page.copy(style = it)) },
             add = { app.open(Screen.Camera) },
             delete = { app.deletePage(page) },
+            rotate = { app.changePage(page.copy(turns = (page.turns + 1) % 4)) },
+            read = ::read,
+            mark = { app.mark.value = it },
+            photos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            copyText = {
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, it))
+                app.message.value = Message(R.string.copied)
+                text = null
+            },
+            shareText = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, it), null)) },
+            closeText = { text = null },
             pdf = { save { pdf(); app.scanSaved = true; app.message.value = Message(R.string.saved_to, Media.PDF_FOLDER) } },
             images = {
                 save {
-                    pages.forEach { p -> render(app, p, Media.MAX_SIDE).let { m -> app.media.savePhoto(m, "_scan"); m.release() } }
+                    sheets(app, pages).forEach { m -> app.media.savePhoto(m, "_scan"); m.release() }
                     app.scanSaved = true
                     app.message.value = Message(R.string.saved_to, Media.PHOTO_FOLDER)
                 }
@@ -155,7 +223,8 @@ fun ScanRoute(app: AppModel) {
 
 @Composable
 fun ScanContent(ui: ScanUi, actions: ScanActions, picture: @Composable () -> Unit) {
-    val idle = !ui.saving
+    val idle = !ui.saving && !ui.reading
+    var marking by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(actions.back) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
@@ -174,19 +243,53 @@ fun ScanContent(ui: ScanUi, actions: ScanActions, picture: @Composable () -> Uni
             Button(actions.adjust, Modifier.fillMaxWidth().padding(16.dp)) { Text(stringResource(R.string.scan_done_corners)) }
             return@Column
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
             ScanStyle.entries.forEach { s -> FilterChip(s == ui.style, { actions.style(s) }, { Text(stringResource(s.label)) }, enabled = idle) }
         }
-        Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp, 16.dp, 0.dp), Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(actions.adjust, Modifier.weight(1f), enabled = idle) { Text(stringResource(R.string.scan_corners)) }
-            OutlinedButton(actions.add, Modifier.weight(1f), enabled = idle) { Text(stringResource(R.string.add_page)) }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+            TextButton(actions.adjust, enabled = idle) { Text(stringResource(R.string.scan_corners)) }
+            TextButton(actions.rotate, enabled = idle) { Text(stringResource(R.string.rotate_page)) }
+            TextButton(actions.read, enabled = idle) { Text(stringResource(if (ui.reading) R.string.reading_text else R.string.read_text)) }
+            TextButton({ marking = true }, enabled = idle) { Text(stringResource(R.string.mark) + if (ui.mark.isNotBlank()) " ✓" else "") }
+            TextButton(actions.photos, enabled = idle) { Text(stringResource(R.string.add_from_photos)) }
         }
-        Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp, 16.dp, 16.dp), Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(actions.images, Modifier.weight(1f), enabled = idle) { Text(stringResource(R.string.save_images)) }
-            Button(actions.pdf, Modifier.weight(1f), enabled = idle) { Text(stringResource(if (ui.saving) R.string.saving else R.string.save_pdf)) }
+        Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 16.dp), Arrangement.spacedBy(8.dp)) {
+            val tight = PaddingValues(horizontal = 6.dp)
+            OutlinedButton(actions.add, Modifier.weight(1f), enabled = idle, contentPadding = tight) { Text(stringResource(R.string.add_page), maxLines = 1) }
+            OutlinedButton(actions.images, Modifier.weight(1f), enabled = idle, contentPadding = tight) { Text(stringResource(R.string.save_images), maxLines = 1) }
+            Button(actions.pdf, Modifier.weight(1f), enabled = idle, contentPadding = tight) { Text(stringResource(if (ui.saving) R.string.saving else R.string.save_pdf), maxLines = 1) }
         }
     }
+    if (marking) MarkDialog(ui.mark, { actions.mark(it); marking = false }) { marking = false }
+    ui.text?.let { TextDialog(it, actions) }
 }
+
+@Composable
+private fun MarkDialog(now: String, onSave: (String) -> Unit, onClose: () -> Unit) {
+    var text by remember { mutableStateOf(now) }
+    AlertDialog(
+        onClose, { TextButton({ onSave(text.trim()) }) { Text(stringResource(R.string.scan_done_corners)) } },
+        title = { Text(stringResource(R.string.mark)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.mark_why), Modifier.padding(bottom = 12.dp))
+                OutlinedTextField(text, { text = it.take(80) }, label = { Text(stringResource(R.string.mark_text)) }, singleLine = true)
+            }
+        },
+    )
+}
+
+@Composable
+fun TextDialog(text: String, actions: ScanActions) = AlertDialog(
+    actions.closeText,
+    { if (text.isNotEmpty()) TextButton({ actions.copyText(text) }) { Text(stringResource(R.string.copy)) } },
+    dismissButton = {
+        if (text.isNotEmpty()) TextButton({ actions.shareText(text) }) { Text(stringResource(R.string.share)) }
+        TextButton(actions.closeText) { Text(stringResource(R.string.close)) }
+    },
+    title = { Text(stringResource(R.string.text_title)) },
+    text = { SelectionContainer(Modifier.verticalScroll(rememberScrollState())) { Text(text.ifEmpty { stringResource(R.string.text_none) }) } },
+)
 
 private val ScanStyle.label: Int
     @StringRes get() = when (this) {

@@ -1,0 +1,70 @@
+package com.trunks.cameraai.imaging
+
+import org.bytedeco.javacpp.BytePointer
+import org.bytedeco.tesseract.TessBaseAPI
+import org.opencv.core.Mat
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
+import java.io.File
+
+/** Reads printed Vietnamese and other Latin text with Tesseract. Not thread safe. */
+class TextReader(dataFolder: File) : AutoCloseable {
+    private val api = TessBaseAPI()
+
+    init {
+        check(api.Init(dataFolder.path, "vie") == 0) { "could not load the text data" }
+        api.SetPageSegMode(3) // find the blocks of text by itself
+    }
+
+    fun read(page: Mat): String {
+        val gray = Mat()
+        Imgproc.cvtColor(page, gray, Imgproc.COLOR_RGB2GRAY)
+        // Small letters read badly; a full page needs roughly 2500 pixels on its long side.
+        val scale = 2500.0 / maxOf(gray.cols(), gray.rows())
+        if (scale > 1.1) Imgproc.resize(gray, gray, Size(), minOf(scale, 3.0), minOf(scale, 3.0), Imgproc.INTER_CUBIC)
+        val bytes = ByteArray(gray.cols() * gray.rows()).also { gray.get(0, 0, it) }
+        val pixels = BytePointer(*bytes)
+        try {
+            api.SetImage(pixels, gray.cols(), gray.rows(), 1, gray.cols())
+            val table = api.GetTSVText(0) ?: return ""
+            return joinLines(table.use { it.getString(Charsets.UTF_8) })
+        } finally {
+            api.Clear()
+            pixels.close()
+            gray.release()
+        }
+    }
+
+    override fun close() {
+        api.End()
+        api.close()
+    }
+
+    private class Word(val text: String, val left: Int, val top: Int, val height: Int) { val middle get() = top + height / 2 }
+
+    internal companion object {
+        /**
+         * Tesseract reads list numbers and prices as columns of their own. Putting words back together by their
+         * height on the page keeps each row of a bill on one line.
+         */
+        fun joinLines(table: String): String {
+            val pieces = table.lines().mapNotNull { row ->
+                val f = row.split('\t', limit = 12)
+                if (f.size < 12 || f[0] != "5" || f[11].isBlank() || f[10].toFloat() < 25) return@mapNotNull null
+                "${f[2]}/${f[3]}/${f[4]}" to Word(f[11].trim(), f[6].toInt(), f[7].toInt(), f[9].toInt())
+            }.groupBy({ it.first }, { it.second }).values
+
+            class Row(val words: MutableList<Word>) {
+                val middle = words.map { it.middle }.average()
+                val height = words.maxOf { it.height }
+            }
+            val rows = ArrayList<Row>()
+            for (piece in pieces.map { Row(it.toMutableList()) }.sortedBy { it.middle }) {
+                val home = rows.lastOrNull { kotlin.math.abs(it.middle - piece.middle) < minOf(it.height, piece.height) * 0.5 }
+                if (home != null) home.words += piece.words else rows += piece
+            }
+            // The letter O directly in front of a digit is a zero.
+            return rows.joinToString("\n") { r -> r.words.sortedBy { it.left }.joinToString(" ") { it.text } }.replace(Regex("\\b[OÓ](?=\\d)"), "0")
+        }
+    }
+}

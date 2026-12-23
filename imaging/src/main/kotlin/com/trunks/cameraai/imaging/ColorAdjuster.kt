@@ -29,17 +29,24 @@ object ColorAdjuster {
     /** Returns a new image; [rgb] is not changed. */
     fun apply(rgb: Mat, p: ColorParams): Mat {
         if (p.isNeutral) return rgb.clone()
+        val out = applyTable(rgb, table(p))
+        if (p.saturation != 0f) saturate(out, 1.0 + p.saturation)
+        return out
+    }
+
+    /** The per-channel curves for 0..255, as RGB triples. Everything in [p] except the saturation. */
+    internal fun table(p: ColorParams): ByteArray {
         val table = ByteArray(256 * 3)
         val gains = doubleArrayOf(1 + WARMTH_GAIN * p.warmth, 1 + 0.02 * p.warmth, 1 - WARMTH_GAIN * p.warmth)
         for (i in 0..255) for (c in 0..2) {
             table[i * 3 + c] = (tone(i / 255.0 * gains[c], p) * 255).roundToInt().toByte()
         }
+        return table
+    }
+
+    internal fun applyTable(rgb: Mat, table: ByteArray): Mat {
         val lut = Mat(1, 256, CvType.CV_8UC3).apply { put(0, 0, table) }
-        val out = Mat()
-        Core.LUT(rgb, lut, out)
-        lut.release()
-        if (p.saturation != 0f) saturate(out, 1.0 + p.saturation)
-        return out
+        return Mat().also { Core.LUT(rgb, lut, it); lut.release() }
     }
 
     /** Tone curve on 0..1. It always rises, so it never inverts or bands the image. */
@@ -55,7 +62,7 @@ object ColorAdjuster {
         return v.coerceIn(0.0, 1.0)
     }
 
-    private fun saturate(rgb: Mat, s: Double) {
+    internal fun saturate(rgb: Mat, s: Double) {
         val luma = doubleArrayOf(0.299, 0.587, 0.114)
         val m = Mat(3, 3, CvType.CV_64F)
         for (r in 0..2) for (c in 0..2) m.put(r, c, luma[c] * (1 - s) + if (r == c) s else 0.0)

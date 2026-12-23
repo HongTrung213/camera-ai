@@ -1,6 +1,6 @@
 # Camera AI
 
-Ứng dụng camera Android chạy hoàn toàn trên máy: gợi ý căn góc, chỉnh màu, scan tài liệu và làm nét vật thể mờ. Ứng dụng không xin quyền Internet.
+Ứng dụng camera Android chạy hoàn toàn trên máy: chọn tiêu cự, chỉnh tay, màu phim, gợi ý căn góc, scan tài liệu và thẻ, đọc chữ tiếng Việt, làm nét vật thể mờ. Ứng dụng không xin quyền Internet.
 
 ## Cấu trúc
 
@@ -23,3 +23,4 @@ Cần JDK 21 và Android SDK 37.1.
 | --- | --- | --- | --- |
 | `yolox_nano.onnx` | Nhận diện vật thể | Megvii-BaseDetection/YOLOX | Apache 2.0 |
 | `deblur.onnx` | Làm nét (NAFNet) | opencv/deblurring_nafnet | MIT |
+| `tessdata/vie.traineddata` | Đọc chữ (Tesseract) | tesseract-ocr/tessdata_fast | Apache 2.0 |

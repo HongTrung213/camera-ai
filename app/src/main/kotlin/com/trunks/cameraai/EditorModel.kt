@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.trunks.cameraai.imaging.ColorAdjuster
 import com.trunks.cameraai.imaging.ColorParams
 import com.trunks.cameraai.imaging.Detection
+import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Sharpness
 import com.trunks.cameraai.imaging.shrink
 import kotlinx.coroutines.CancellationException
@@ -27,6 +28,7 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
     var original by mutableStateOf<Bitmap?>(null); private set
     var shown by mutableStateOf<Bitmap?>(null); private set
     var params by mutableStateOf(ColorParams()); private set
+    var look by mutableStateOf(Look.NONE); private set
     var found by mutableStateOf<List<Detection>>(emptyList()); private set
     var blurred by mutableStateOf<Set<Detection>>(emptySet()); private set
     var selected by mutableStateOf<Detection?>(null)
@@ -70,6 +72,16 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
         refresh()
     }
 
+    fun style(next: Look) {
+        look = next
+        refresh()
+    }
+
+    private fun paint(photo: Mat, params: ColorParams, look: Look): Mat {
+        val adjusted = ColorAdjuster.apply(photo, params)
+        return look.apply(adjusted).also { adjusted.release() }
+    }
+
     fun auto() {
         scope.launch {
             val proposed = withContext(Dispatchers.Default) { lock.withLock { small?.let(ColorAdjuster::auto) } }
@@ -81,13 +93,13 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
     private fun refresh() {
         if (render?.isActive == true) return
         render = scope.launch {
-            var drawn: ColorParams
+            var drawn: Pair<ColorParams, Look>
             do {
-                drawn = params
+                drawn = params to look
                 shown = withContext(Dispatchers.Default) {
-                    lock.withLock { small?.let { s -> ColorAdjuster.apply(s, drawn).let { m -> m.toBitmap().also { m.release() } } } }
+                    lock.withLock { small?.let { s -> paint(s, drawn.first, drawn.second).let { m -> m.toBitmap().also { m.release() } } } }
                 } ?: shown
-            } while (drawn != params)
+            } while (drawn != params to look)
         }
     }
 
@@ -148,7 +160,7 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
             try {
                 val saved = withContext(Dispatchers.Default) {
                     lock.withLock {
-                        val done = ColorAdjuster.apply(checkNotNull(full), params)
+                        val done = paint(checkNotNull(full), params, look)
                         try { app.media.savePhoto(done, "_edit") } finally { done.release() }
                     }
                 }

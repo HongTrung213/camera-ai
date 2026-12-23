@@ -162,4 +162,49 @@ class ImagingTest {
     }
 
     private fun psnr(a: Mat, b: Mat, area: Box) = area.toRect(a.cols(), a.rows()).let { Core.PSNR(a.submat(it), b.submat(it)) }
+
+    @Test fun `looks keep the size and differ from each other`() {
+        val photo = sample("coffee")
+        val all = Look.entries.map { look -> look.apply(photo).also { assertEquals(photo.size(), it.size()) } }
+        val sheet = Mat()
+        Core.hconcat(all.map { m -> Mat().also { Imgproc.resize(m, it, Size(300.0, 200.0)) } }, sheet)
+        save("looks", sheet)
+        for (i in all.indices) for (j in 0 until i) assertTrue("${Look.entries[i]} ${Look.entries[j]}", Core.norm(all[i], all[j], Core.NORM_L1) / all[i].total() > 5)
+        val mono = all[Look.MONO.ordinal]
+        val planes = ArrayList<Mat>().also { Core.split(mono, it) }
+        assertTrue(Core.norm(planes[0], planes[2], Core.NORM_INF) <= 2)
+    }
+
+    @Test fun `crops to a shape in either orientation`() {
+        val tall = Mat(4000, 3000, CvType.CV_8UC3)
+        assertEquals(Size(3000.0, 3000.0), cropTo(tall, 1f).size())
+        assertEquals(Size(2250.0, 4000.0), cropTo(tall, 16 / 9f).size())
+        assertEquals(Size(4000.0, 2666.0), cropTo(Mat(3000, 4000, CvType.CV_8UC3), 1.5f).size())
+    }
+
+    @Test fun `focus peaks mark the sharp side only`() {
+        val photo = sample("coffee")
+        val soft = photo.submat(0, photo.rows(), 0, 300)
+        Imgproc.GaussianBlur(soft, soft, Size(0.0, 0.0), 4.0)
+        val alpha = Mat().also { Core.extractChannel(Assist.focusPeaks(photo), it, 3) }
+        assertTrue(Core.countNonZero(alpha.submat(0, alpha.rows(), 0, 280)) * 20 < Core.countNonZero(alpha.submat(0, alpha.rows(), 320, alpha.cols())))
+        assertEquals(1f, Assist.histogram(photo).max(), 0f)
+    }
+
+    @Test fun `card sheet holds both sides`() {
+        val sheet = IdCard.sheet(listOf(sample("coffee"), sample("chelsea")))
+        save("id_sheet", sheet)
+        assertEquals(Size(2480.0, 3507.0), sheet.size())
+    }
+
+    @Test fun `reads vietnamese from a scanned photo`() {
+        val photo = sample("receipt")
+        val page = DocumentScanner.enhance(DocumentScanner.flatten(photo, DocumentScanner.findPage(photo)!!), ScanStyle.GRAY)
+        val text = TextReader(File(System.getProperty("models"), "tessdata")).use { it.read(page) }
+        println(text.lines().take(12).joinToString("\n"))
+        val good = text.lines().count { "Cà phê sữa đá, số lượng" in it && "thành tiền" in it }
+        println("lines read right: $good of 22")
+        assertTrue(good >= 20)
+        assertTrue("HÓA ĐƠN BÁN HÀNG" in text)
+    }
 }

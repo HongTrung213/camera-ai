@@ -22,6 +22,7 @@ import com.trunks.cameraai.imaging.ColorParams
 import com.trunks.cameraai.imaging.Corner
 import com.trunks.cameraai.imaging.Detection
 import com.trunks.cameraai.imaging.Hint
+import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.ScanStyle
 import org.junit.Assert.assertEquals
@@ -74,14 +75,82 @@ class ScreensTest {
         CameraContent(CameraUi(mode = CameraMode.DOCUMENT, page = page, pageCount = 2), CameraActions()) { Scene("receipt") }
     }
 
+    private val able = Abilities(listOf(50, 100, 200, 400, 800, 1600), listOf(1_000_000L, 8_000_000L, 16_666_666L), true, -6..6, 1 / 3f, WhiteBalance.entries)
+    private val stops = listOf(15, 23, 35, 50, 75, 90, 120)
+
+    @Test fun camera_manual() {
+        var set = Manual()
+        show("camera_manual") {
+            CameraContent(
+                CameraUi(
+                    mode = CameraMode.MANUAL, settings = Settings(histogram = true, frame = true, shape = Shape.THREE_TWO, look = Look.TRUE_TONE), stops = stops, mm = 35f,
+                    manual = Manual(iso = 200), abilities = able, reading = Reading(200, 8_000_000L, 1.8f), histogram = FloatArray(64) { kotlin.math.abs(kotlin.math.sin(it / 9f)) },
+                ),
+                CameraActions(manual = { set = it }), startDial = Dial.ISO,
+            ) { Scene("coffee") }
+        }
+        rule.onNodeWithText("Tự động").performClick()
+        assertEquals(null, set.iso)
+    }
+
+    @Test fun camera_target() = show("camera_target") {
+        CameraContent(CameraUi(hint = Hint.PAN_RIGHT, subject = Box(.6f, .2f, .98f, .7f), target = Box(.667f, .45f, .667f, .45f), stops = stops, mm = 23f, suggested = Look.WARM_FILM, tilt = 0f), CameraActions()) { Scene("coffee") }
+    }
+
+    @Test fun camera_card() = show("camera_card") {
+        CameraContent(CameraUi(mode = CameraMode.CARD, page = page, cardSide = 1, pageCount = 1), CameraActions()) { Scene("receipt") }
+    }
+
+    @Test fun more_settings() = show("more_settings") { MoreSettings(Settings(frameName = "Xiaomi 13")) {} }
+
+    private fun drawOnChip(w: Int, h: Int, paint: android.graphics.Paint): Bitmap {
+        val reader = android.media.ImageReader.newInstance(w, h, android.graphics.PixelFormat.RGBA_8888, 1)
+        val node = android.graphics.RenderNode("look").apply { setPosition(0, 0, w, h); beginRecording().drawPaint(paint); endRecording() }
+        android.graphics.HardwareRenderer().apply { setSurface(reader.surface); setContentRoot(node); createRenderRequest().setWaitForPresent(true).syncAndDraw() }
+        val plane = reader.acquireNextImage().planes[0]
+        val out = Bitmap.createBitmap(plane.rowStride / 4, h, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(plane.buffer) }
+        return Bitmap.createBitmap(out, 0, 0, w, h)
+    }
+
+    /** The preview shader and the photo code are written twice; this keeps them alike. */
+    @Test fun preview_shader_matches_the_photo() {
+        nu.pattern.OpenCV.loadLocally()
+        val photo = sample("coffee").copy(Bitmap.Config.ARGB_8888, false)
+        val look = Look.TRUE_TONE
+        val shader = lookShader(look, photo.width, photo.height)
+        shader.setInputShader("content", android.graphics.BitmapShader(photo, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP))
+        val drawn = drawOnChip(photo.width, photo.height, android.graphics.Paint().apply { this.shader = shader })
+        fun rgb(b: Bitmap) = org.opencv.core.Mat(b.height, b.width, org.opencv.core.CvType.CV_8UC3).apply {
+            val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+            put(0, 0, ByteArray(px.size * 3) { i -> (px[i / 3] shr (16 - 8 * (i % 3))).toByte() })
+        }
+        val expected = look.apply(rgb(photo))
+        val difference = org.opencv.core.Core.norm(expected, rgb(drawn), org.opencv.core.Core.NORM_L1) / (expected.total() * 3)
+        println("shader difference: $difference levels")
+        assertTrue("differs by $difference", difference < 2)
+    }
+
+    @Test fun photo_frame() {
+        val framed = PhotoFinisher.frame(sample("coffee"), "Xiaomi 13", "35mm  f/1.8  1/125s  ISO200", "23.12.2026  08:30")
+        java.io.File("build/screens").mkdirs()
+        java.io.File("build/screens/frame.png").outputStream().use { framed.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue(framed.height > sample("coffee").height)
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "vi-w360dp-h640dp-xhdpi", application = android.app.Application::class)
+    fun small_manual() {
+        show("small_manual") { CameraContent(CameraUi(mode = CameraMode.MANUAL, stops = stops, mm = 23f, abilities = able), CameraActions(), startDial = Dial.FOCUS) { Scene("coffee") } }
+        rule.onNodeWithContentDescription("Chụp").assertIsDisplayed()
+    }
+
     @Test fun permission() = show("permission") { PermissionScreen(false, {}, {}) }
 
     @Test fun editor_color() {
-        var params: ColorParams? = null
+        var look: Look? = null
         val photo = sample("coffee")
-        show("editor_color") { EditorContent(EditorUi(photo, photo, ColorParams(exposure = .3f, warmth = -.2f)), EditorActions(change = { params = it })) }
-        rule.onNodeWithText("Ấm").performClick()
-        assertTrue(params!!.warmth > 0)
+        show("editor_color") { EditorContent(EditorUi(photo, photo, ColorParams(exposure = .3f, warmth = -.2f)), EditorActions(look = { look = it })) }
+        rule.onNodeWithText("Rực rỡ").performClick()
+        assertEquals(Look.VIVID, look)
     }
 
     @Test fun editor_sharpen() {

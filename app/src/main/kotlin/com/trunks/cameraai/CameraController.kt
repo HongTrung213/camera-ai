@@ -1,0 +1,218 @@
+package com.trunks.cameraai
+
+import android.content.Context
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
+import android.os.Build
+import android.util.Log
+import android.util.Size
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.AspectRatio
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.lifecycle.awaitInstance
+import androidx.camera.view.PreviewView
+import androidx.lifecycle.LifecycleOwner
+import com.trunks.cameraai.imaging.Exposure
+import com.trunks.cameraai.imaging.ExposureScale
+import com.trunks.cameraai.imaging.Lens
+import com.trunks.cameraai.imaging.Optics
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.concurrent.Executor
+
+enum class WhiteBalance(val mode: Int) {
+    AUTO(CameraMetadata.CONTROL_AWB_MODE_AUTO),
+    LAMP(CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT),
+    TUBE(CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT),
+    SUN(CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT),
+    CLOUD(CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT),
+    SHADE(CameraMetadata.CONTROL_AWB_MODE_SHADE),
+}
+
+/** What the user has fixed by hand. Null means the phone decides. */
+data class Manual(
+    val iso: Int? = null,
+    val shutterNs: Long? = null,
+    /** 0 is far away, 1 is as near as the lens can focus. */
+    val focus: Float? = null,
+    /** Exposure compensation in thirds of a stop or whatever step the phone uses. */
+    val ev: Int = 0,
+    val balance: WhiteBalance = WhiteBalance.AUTO,
+) {
+    val fixesExposure get() = iso != null || shutterNs != null
+}
+
+/** What the open camera can do by hand. An empty list means the phone does not let apps set it. */
+data class Abilities(
+    val isos: List<Int> = emptyList(),
+    val shutters: List<Long> = emptyList(),
+    val focus: Boolean = false,
+    val ev: IntRange = 0..0,
+    val evStep: Float = 0f,
+    val balances: List<WhiteBalance> = listOf(WhiteBalance.AUTO),
+)
+
+/** Settings of the frame on screen. */
+data class Reading(val iso: Int = 0, val shutterNs: Long = 0, val aperture: Float = 0f)
+
+/** Owns CameraX. Call it from the main thread. */
+@OptIn(ExperimentalCamera2Interop::class)
+class CameraController(private val context: Context, private val view: PreviewView, private val worker: Executor) {
+    val lenses = MutableStateFlow<List<Lens>>(emptyList())
+    val abilities = MutableStateFlow(Abilities())
+    val reading = MutableStateFlow(Reading())
+
+    val capture: ImageCapture = ImageCapture.Builder()
+        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+        .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(FOUR_BY_THREE).build())
+        .build()
+
+    private var camera: Camera? = null
+    private var isoRange = 0..0
+    private var shutterRange = 0L..0L
+    private var nearest = 0f
+    private var manual = Manual()
+
+    /** The last values the phone chose by itself; the starting point when the user fixes only one of the two. */
+    @Volatile private var metered = Exposure(100, ExposureScale.SECOND / 60)
+
+    suspend fun listLenses() {
+        val provider = ProcessCameraProvider.awaitInstance(context)
+        val manager = context.getSystemService(CameraManager::class.java)
+        val found = provider.availableCameraInfos.mapNotNull { info ->
+            runCatching { describe(manager, Camera2CameraInfo.from(info).cameraId) }.getOrElse { Log.w(AppModel.TAG, "read lens", it); null }
+        }
+        lenses.value = found
+    }
+
+    private fun describe(manager: CameraManager, id: String): Lens? {
+        val c = manager.getCameraCharacteristics(id)
+        if (c[CameraCharacteristics.LENS_FACING] != CameraMetadata.LENS_FACING_BACK) return null
+        val main = c.equivalentMm() ?: return null
+        // Behind a joined camera the phone names each real lens.
+        val natives = c.physicalCameraIds.mapNotNull { runCatching { manager.getCameraCharacteristics(it).equivalentMm() }.getOrNull() }
+        val zoom = if (Build.VERSION.SDK_INT >= 30) c[CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE] else null
+        val max = zoom?.upper ?: c[CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM] ?: 1f
+        return Lens(id, main, (natives + main).distinct().sorted(), zoom?.lower ?: 1f, max)
+    }
+
+    private fun CameraCharacteristics.equivalentMm(): Float? {
+        val size = get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE) ?: return null
+        val focal = get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: return null
+        return Optics.equivalentMm(focal, size.width, size.height)
+    }
+
+    /** @param cameraId a back camera, or null for the phone's default one */
+    suspend fun open(owner: LifecycleOwner, front: Boolean, cameraId: String?, analyzer: ImageAnalysis.Analyzer) {
+        val previewBuilder = Preview.Builder().setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(FOUR_BY_THREE).build())
+        Camera2Interop.Extender(previewBuilder).setSessionCaptureCallback(object : CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) = note(result)
+        })
+        val preview = previewBuilder.build().apply { surfaceProvider = view.surfaceProvider }
+        val analysis = ImageAnalysis.Builder()
+            .setResolutionSelector(
+                ResolutionSelector.Builder().setAspectRatioStrategy(FOUR_BY_THREE)
+                    .setResolutionStrategy(ResolutionStrategy(Size(960, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build(),
+            )
+            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .build().apply { setAnalyzer(worker, analyzer) }
+
+        val provider = ProcessCameraProvider.awaitInstance(context)
+        val wanted = when {
+            front -> CameraSelector.DEFAULT_FRONT_CAMERA
+            cameraId != null -> CameraSelector.Builder().addCameraFilter { all -> all.filter { Camera2CameraInfo.from(it).cameraId == cameraId } }.build()
+            else -> CameraSelector.DEFAULT_BACK_CAMERA
+        }
+        val fallback = if (front) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
+        provider.unbindAll()
+        val opened = provider.bindToLifecycle(owner, if (provider.hasCamera(wanted)) wanted else fallback, preview, capture, analysis)
+        camera = opened
+        readAbilities(opened)
+        apply(manual)
+    }
+
+    private fun readAbilities(camera: Camera) {
+        val info = Camera2CameraInfo.from(camera.cameraInfo)
+        val can = info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf()
+        val sensor = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR in can
+        isoRange = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)?.let { it.lower..it.upper } ?: 0..0
+        shutterRange = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)?.let { it.lower..minOf(it.upper, LONGEST) } ?: 0L..0L
+        nearest = info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+        val modes = info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES) ?: intArrayOf()
+        val ev = camera.cameraInfo.exposureState
+        abilities.value = Abilities(
+            isos = if (sensor) ExposureScale.isos(isoRange) else emptyList(),
+            shutters = if (sensor) ExposureScale.shutters(shutterRange) else emptyList(),
+            focus = sensor && nearest > 0f,
+            ev = if (ev.isExposureCompensationSupported) ev.exposureCompensationRange.let { it.lower..it.upper } else 0..0,
+            evStep = ev.exposureCompensationStep.toFloat(),
+            balances = WhiteBalance.entries.filter { it == WhiteBalance.AUTO || it.mode in modes },
+        )
+    }
+
+    private fun note(result: CaptureResult) {
+        val iso = result[CaptureResult.SENSOR_SENSITIVITY] ?: return
+        val time = result[CaptureResult.SENSOR_EXPOSURE_TIME] ?: return
+        if (result[CaptureResult.CONTROL_AE_MODE] != CameraMetadata.CONTROL_AE_MODE_OFF) metered = Exposure(iso, time)
+        reading.value = Reading(iso, time, result[CaptureResult.LENS_APERTURE] ?: 0f)
+    }
+
+    fun apply(next: Manual) {
+        manual = next
+        val camera = camera ?: return
+        val options = CaptureRequestOptions.Builder()
+        val exposure = if (abilities.value.isos.isEmpty()) null else ExposureScale.resolve(next.iso, next.shutterNs, metered, isoRange, shutterRange)
+        if (exposure != null) {
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
+            options.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, exposure.iso)
+            options.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, exposure.shutterNs)
+        }
+        if (next.focus != null && nearest > 0f) {
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
+            // Most of the visible change happens close by, so give near distances more of the slider.
+            options.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, next.focus * next.focus * nearest)
+        }
+        if (next.balance != WhiteBalance.AUTO && next.balance in abilities.value.balances) {
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, next.balance.mode)
+        }
+        Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(options.build())
+        if (exposure == null && next.ev in abilities.value.ev) camera.cameraControl.setExposureCompensationIndex(next.ev)
+    }
+
+    fun zoom(ratio: Float) {
+        val camera = camera ?: return
+        val range = camera.cameraInfo.zoomState.value ?: return
+        camera.cameraControl.setZoomRatio(ratio.coerceIn(range.minZoomRatio, range.maxZoomRatio))
+    }
+
+    /** Focuses and measures light at a point of the preview, in pixels of the view. */
+    fun focusAt(x: Float, y: Float) {
+        val point = view.meteringPointFactory.createPoint(x, y)
+        camera?.cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
+    }
+
+    private companion object {
+        val FOUR_BY_THREE = AspectRatioStrategy(AspectRatio.RATIO_4_3, AspectRatioStrategy.FALLBACK_RULE_AUTO)
+        /** Longer times freeze the preview for so long that the app looks stuck. */
+        const val LONGEST = 2 * ExposureScale.SECOND
+    }
+}

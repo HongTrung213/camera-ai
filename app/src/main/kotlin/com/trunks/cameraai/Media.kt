@@ -8,6 +8,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.exifinterface.media.ExifInterface
 import com.trunks.cameraai.imaging.JpegPage
 import com.trunks.cameraai.imaging.PdfWriter
 import org.opencv.android.Utils
@@ -45,6 +46,15 @@ class Media(private val context: Context) {
         "IMG_${stamp()}$suffix.jpg", "image/jpeg", PHOTO_FOLDER, write,
     )
 
+    /** Copies when and how a photo was taken from the camera's file to an edited copy. */
+    fun copyDetails(from: ExifInterface, to: Uri) {
+        resolver.openFileDescriptor(to, "rw")?.use { file ->
+            val target = ExifInterface(file.fileDescriptor)
+            for (tag in KEPT_TAGS) from.getAttribute(tag)?.let { target.setAttribute(tag, it) }
+            target.saveAttributes()
+        }
+    }
+
     fun savePdf(pages: List<JpegPage>): Uri = insert(
         MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
         "Scan_${stamp()}.pdf", "application/pdf", PDF_FOLDER,
@@ -76,6 +86,12 @@ class Media(private val context: Context) {
     private fun stamp() = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.ROOT).format(Date())
 
     companion object {
+        private val KEPT_TAGS = listOf(
+            ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
+            ExifInterface.TAG_OFFSET_TIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL, ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL,
+            ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY,
+            ExifInterface.TAG_FOCAL_LENGTH, ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, ExifInterface.TAG_WHITE_BALANCE, ExifInterface.TAG_FLASH,
+        )
         const val MAX_SIDE = 6000
         const val PREVIEW_SIDE = 1600
         val PHOTO_FOLDER = "${Environment.DIRECTORY_PICTURES}/Camera AI"

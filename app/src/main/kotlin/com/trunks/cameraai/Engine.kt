@@ -6,6 +6,7 @@ import com.trunks.cameraai.imaging.DeblurModel
 import com.trunks.cameraai.imaging.Detection
 import com.trunks.cameraai.imaging.ObjectDetector
 import com.trunks.cameraai.imaging.Sharpener
+import com.trunks.cameraai.imaging.TextReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -35,6 +36,23 @@ class Engine(private val context: Context) {
                 val done = Sharpener(model, model.tileSize).sharpen(rgb, area ?: WHOLE) { onProgress(it); scope.isActive }
                 scope.ensureActive()
                 checkNotNull(done)
+            }
+        }
+    }
+
+    private val textLock = Mutex()
+
+    suspend fun readText(pages: Sequence<Mat>): String = withContext(Dispatchers.Default) {
+        textLock.withLock {
+            val folder = File(context.noBackupFilesDir, "tessdata").apply { mkdirs() }
+            val data = File(folder, "vie.traineddata")
+            if (!data.exists()) {
+                val part = File(folder, "part")
+                context.assets.open("tessdata/vie.traineddata").use { from -> part.outputStream().use { from.copyTo(it) } }
+                check(part.renameTo(data)) { "could not unpack the text data" }
+            }
+            TextReader(folder).use { reader ->
+                pages.map { page -> ensureActive(); reader.read(page).also { page.release() } }.filter { it.isNotBlank() }.joinToString("\n\n")
             }
         }
     }
