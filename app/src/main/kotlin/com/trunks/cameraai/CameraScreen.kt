@@ -139,6 +139,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     /** Counts how often the camera was opened, because its settings start afresh each time. */
     var opened by remember { mutableIntStateOf(0) }
     var focusSpot by remember { mutableStateOf<Offset?>(null) }
+    /** Brightness set by sliding on the picture, in stops. */
+    var quickEv by remember { mutableFloatStateOf(0f) }
     var thumbs by remember { mutableStateOf<Map<Look, Bitmap>>(emptyMap()) }
     /** The colour proposal the user accepted in the AI mode. */
     var taken by remember { mutableStateOf<ColorAdvice?>(null) }
@@ -293,7 +295,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
                     if (steady && settingsNow.autoScan && model.mode.value == CameraMode.DOCUMENT) shootNow()
                 }
             },
-            assists = { Assists(settingsNow.histogram || model.mode.value == CameraMode.MANUAL, settingsNow.peaks && model.mode.value == CameraMode.MANUAL && manualNow.focus != null) },
+            assists = { Assists(if (model.mode.value == CameraMode.MANUAL) settingsNow.proHistogram else settingsNow.histogram, settingsNow.peaks && model.mode.value == CameraMode.MANUAL && manualNow.focus != null) },
             onAssist = { frame -> main.execute { live = live.copy(histogram = frame.histogram, peaks = frame.peaks) } },
             wantsThumbs = { model.mode.value.hasLooks || model.mode.value == CameraMode.MANUAL },
             onThumbs = { made -> main.execute { thumbs = made } },
@@ -311,13 +313,13 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     }
     // Start on the phone's main lens.
     LaunchedEffect(lenses) { if (mm == 0f) lenses.maxByOrNull { it.nativeMm.size }?.let { mm = it.mainMm; cameraId = it.cameraId } }
-    LaunchedEffect(manual, mode) { controller.apply(if (mode == CameraMode.MANUAL) manual else Manual()) }
+    LaunchedEffect(manual, mode, quickEv) { controller.apply(if (mode == CameraMode.MANUAL) manual else Manual(ev = evIndex(quickEv, abilities))) }
     // A flash needs the phone to work out the exposure itself.
     val canFlash = !(mode == CameraMode.MANUAL && manual.fixesExposure) && mode != CameraMode.NIGHT
     LaunchedEffect(flash, canFlash, opened) { controller.capture?.flashMode = if (flash && canFlash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF }
     LaunchedEffect(live.hint) { if (settings.coach && live.hint == Hint.GOOD && live.subject != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     LaunchedEffect(message) { if (message != null) { delay(3500); model.message.value = null } }
-    LaunchedEffect(focusSpot) { if (focusSpot != null) { delay(1500); focusSpot = null } }
+    LaunchedEffect(focusSpot, quickEv, manual.ev) { if (focusSpot != null) { delay(3000); focusSpot = null } }
 
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     LaunchedEffect(grade, viewSize) { view.show(grade) }
@@ -328,11 +330,11 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             pageCount = pages.size, cardSide = pages.count { it.card } % 2,
             stops = stops, mm = mm, manual = manual, abilities = abilities, reading = reading,
             rawAble = rawAble, burst = burst, burstOf = NIGHT_SHOTS, task = task?.let { stringResource(it.text, *it.args) },
-            thumbs = thumbs, taken = taken, meter = meter, focusSpot = focusSpot, message = message?.let { stringResource(it.text, *it.args) },
+            thumbs = thumbs, taken = taken, meter = meter, focusSpot = focusSpot, quickEv = if (mode == CameraMode.MANUAL) manual.ev * abilities.evStep else quickEv, message = message?.let { stringResource(it.text, *it.args) },
         ),
         CameraActions(
             shoot = ::press,
-            mode = { model.mode.value = it; taken = null },
+            mode = { if (it != mode) { model.mode.value = it; taken = null; quickEv = 0f; focusSpot = null } },
             flip = { front = !front },
             flash = { flash = !flash },
             timer = { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } },
@@ -348,9 +350,19 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
         AndroidView(
             { view },
             Modifier.fillMaxSize().onSizeChanged { viewSize = it }
-                .pointerInput(Unit) { detectTapGestures { focusSpot = Offset(it.x / size.width, it.y / size.height); controller.focusAt(it.x, it.y) } }
+                .pointerInput(Unit) { detectTapGestures { focusSpot = Offset(it.x / size.width, it.y / size.height); quickEv = 0f; controller.focusAt(it.x, it.y) } }
                 .pointerInput(lenses, cameraId) {
-                    detectTransformGestures { _, _, zoom, _ ->
+                    /** What is left of a slide that was too short for a whole step. */
+                    var slide = 0f
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        // After a tap to focus, sliding up or down makes the picture brighter or darker.
+                        val able = controller.abilities.value
+                        if (focusSpot != null && zoom == 1f && able.evStep > 0) {
+                            val stops = pan.y / -70.dp.toPx()
+                            if (model.mode.value == CameraMode.MANUAL) {
+                                if (manual.program != Program.MANUAL) { slide += stops / able.evStep; val whole = slide.toInt(); slide -= whole; if (whole != 0) manual = manual.copy(ev = (manual.ev + whole).coerceIn(able.ev)) }
+                            } else quickEv = (quickEv + stops).coerceIn(able.ev.first * able.evStep, able.ev.last * able.evStep).coerceIn(-3f, 3f)
+                        }
                         // Pinching stays on the open camera, because changing cameras would interrupt the preview.
                         val lens = lenses.find { it.cameraId == cameraId }
                         if (lens != null && zoom != 1f && !front) {
@@ -364,6 +376,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
 }
 
 private const val NIGHT_SHOTS = 8
+
+private fun evIndex(stops: Float, a: Abilities) = if (a.evStep > 0) (stops / a.evStep).roundToInt().coerceIn(a.ev) else 0
 
 /** Phones before Android 13 can not run the shader; there the look appears only on the saved photo. */
 val canPreviewLooks get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU

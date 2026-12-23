@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.trunks.cameraai.imaging.Box
@@ -88,13 +90,13 @@ class ScreensTest {
         show("camera_manual") {
             CameraContent(
                 CameraUi(
-                    mode = CameraMode.MANUAL, settings = Settings(histogram = true, frame = true, shape = Shape.THREE_TWO, look = Look.TRUE_TONE), stops = stops, mm = 35f,
+                    mode = CameraMode.MANUAL, settings = Settings(frame = true, shape = Shape.THREE_TWO, look = Look.TRUE_TONE), stops = stops, mm = 35f,
                     manual = Manual(iso = 200), abilities = able, reading = Reading(200, 8_000_000L, 1.8f), histogram = FloatArray(64) { kotlin.math.abs(kotlin.math.sin(it / 9f)) },
                 ),
                 CameraActions(manual = { set = it }), startDial = Dial.ISO,
             ) { Scene("coffee") }
         }
-        rule.onNodeWithText("Tự động").performClick()
+        rule.onNodeWithText("Auto").performClick()
         assertEquals(null, set.iso)
     }
 
@@ -151,6 +153,26 @@ class ScreensTest {
         show("manual_m") { CameraContent(byHand, CameraActions(manual = { set = it }), startDial = Dial.SHUTTER) { Scene("astronaut") } }
         rule.onNodeWithText("S").performClick()
         assertEquals(Manual(shutterNs = 8_000_000L), set)
+    }
+
+    @Test fun mode_dial_turns() {
+        var mode = CameraMode.PHOTO
+        show("camera_focus") {
+            CameraContent(CameraUi(stops = stops, mm = 23f, reading = Reading(100, 8_000_000L, 1.8f), focusSpot = androidx.compose.ui.geometry.Offset(.4f, .4f), quickEv = 1f), CameraActions(mode = { mode = it })) { Scene("coffee") }
+        }
+        rule.onNodeWithText("Đêm").performClick()
+        assertEquals(CameraMode.NIGHT, mode)
+        // One name further to the left is one step of the dial.
+        rule.onNodeWithText("Ảnh").performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(-20f, 0f)) }; up() }
+        rule.waitForIdle()
+        assertEquals(CameraMode.PORTRAIT, mode)
+    }
+
+    @Test fun wheel_turns() {
+        var set = byHand.manual
+        rule.setContent { CameraAiTheme { CameraContent(byHand, CameraActions(manual = { set = it }), startDial = Dial.ISO) { } } }
+        rule.onNodeWithContentDescription("ISO").performTouchInput { swipeLeft() }
+        assertTrue("$set", set.iso!! > 200)
     }
 
     @Test fun manual_fn() {

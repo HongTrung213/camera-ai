@@ -5,14 +5,16 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
+/** A black camera body with a white and amber display. */
 private val Colors = darkColorScheme(
-    primary = Color(0xFFC5E07A), onPrimary = Color(0xFF1B2208),
-    primaryContainer = Color(0xFF38431F), onPrimaryContainer = Color(0xFFE3F3B4),
-    secondaryContainer = Color(0xFF38431F), onSecondaryContainer = Color(0xFFE3F3B4),
-    background = Color(0xFF10120E), onBackground = Color(0xFFECEEE6),
-    surface = Color(0xFF10120E), onSurface = Color(0xFFECEEE6),
-    surfaceVariant = Color(0xFF272B22), onSurfaceVariant = Color(0xFFBFC4B5),
-    outline = Color(0xFF6E7464),
+    primary = Color(0xFFFFA733), onPrimary = Color(0xFF241500),
+    primaryContainer = Color(0xFF4A3212), onPrimaryContainer = Color(0xFFFFE0B5),
+    secondaryContainer = Color(0xFF4A3212), onSecondaryContainer = Color(0xFFFFE0B5),
+    background = Color(0xFF0B0B0C), onBackground = Color(0xFFF1F1F2),
+    surface = Color(0xFF0B0B0C), onSurface = Color(0xFFF1F1F2),
+    surfaceContainerLow = Color(0xFF161719),
+    surfaceVariant = Color(0xFF26282B), onSurfaceVariant = Color(0xFFB4B7BC),
+    outline = Color(0xFF6C6F75),
 )
 
 @Composable

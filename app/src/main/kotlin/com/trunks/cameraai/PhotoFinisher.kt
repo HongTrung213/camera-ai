@@ -71,7 +71,7 @@ object PhotoFinisher {
         if (details.isNotEmpty()) {
             val x = photo.width - margin - big.measureText(details)
             canvas.drawText(details, x, top + unit * 7.6f, big)
-            canvas.drawRect(x - unit * 2.4f, top + unit * 3.6f, x - unit * 2.1f, top + unit * 9.6f, Paint().apply { color = 0xFFC5E07A.toInt() })
+            canvas.drawRect(x - unit * 2.4f, top + unit * 3.6f, x - unit * 2.1f, top + unit * 9.6f, Paint().apply { color = 0xFFFFA733.toInt() })
         }
         return out
     }

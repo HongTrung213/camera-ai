@@ -174,10 +174,10 @@
     <string name="on">Bật</string>
     <string name="off">Tắt</string>
     <string name="meter">Thước đo sáng</string>
-    <string name="program_p">P: máy tự đo sáng, bạn bù sáng</string>
-    <string name="program_s">S: bạn chọn tốc độ, máy chọn ISO</string>
-    <string name="program_iso">ISO: bạn chọn ISO, máy chọn tốc độ</string>
-    <string name="program_m">M: bạn chọn cả hai, xem thước đo sáng</string>
+    <string name="program_p">Máy tự đo sáng, bạn bù sáng</string>
+    <string name="program_s">Bạn chọn tốc độ, máy chọn ISO</string>
+    <string name="program_iso">Bạn chọn ISO, máy chọn tốc độ</string>
+    <string name="program_m">Bạn chọn cả hai, xem thước đo sáng</string>
     <string name="fn_file">Tệp</string>
     <string name="fn_shape">Tỉ lệ</string>
     <string name="fn_flash">Đèn flash</string>
@@ -213,4 +213,20 @@
     <string name="focal_reach">Thử %1$dmm để chủ thể lớn hơn</string>
     <string name="focal_room">Thử %1$dmm để lấy đủ chủ thể</string>
     <string name="focal_stretch">Thử %1$dmm và lùi lại để món ăn không méo</string>
+    <string name="menu">Cài đặt</string>
+    <string name="menu_close">Đóng</string>
+    <string name="menu_more">Xem giải thích và cài đặt thêm</string>
+    <string name="fn_histogram">Biểu đồ</string>
+    <string name="fn_coach">Gợi ý góc</string>
+    <string name="fn_stamp">Dấu ngày</string>
+    <string name="fn_view">Khung ngắm</string>
+    <string name="fn_view_full">Đủ</string>
+    <string name="fn_view_clean">Gọn</string>
+    <string name="key_lock">khóa sáng</string>
+    <string name="key_af">tự động</string>
+    <string name="key_mf">bằng tay</string>
+    <string name="auto_short">Auto</string>
+    <string name="dial_locked">Điện thoại không cho ứng dụng chỉnh mục này</string>
+    <string name="slide_ev">Vuốt lên xuống để chỉnh sáng</string>
+    <string name="dial_reset">Đặt lại</string>
 </resources>

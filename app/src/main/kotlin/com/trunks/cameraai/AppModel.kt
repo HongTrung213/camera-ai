@@ -55,6 +55,8 @@ data class Settings(
     val shape: Shape = Shape.FOUR_THREE, val look: Look = Look.NONE,
     val stamp: Boolean = false, val raw: Boolean = false, val aperture: Float = 2f, val bokeh: Bokeh = Bokeh.ROUND,
     val strength: Float = 1f,
+    /** The histogram in the manual mode, where most people want it. */
+    val proHistogram: Boolean = true,
     /** In the AI mode: colour the picture by itself, or only propose it. */
     val aiAuto: Boolean = true,
 )
@@ -109,7 +111,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             putBoolean("frame", next.frame); putString("frameName", next.frameName)
             putString("shape", next.shape.name); putString("look", next.look.name)
             putBoolean("stamp", next.stamp); putBoolean("raw", next.raw); putFloat("aperture", next.aperture); putString("bokeh", next.bokeh.name)
-            putFloat("strength", next.strength); putBoolean("aiAuto", next.aiAuto)
+            putFloat("strength", next.strength); putBoolean("aiAuto", next.aiAuto); putBoolean("proHistogram", next.proHistogram)
         }
     }
 
@@ -123,7 +125,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             Look.entries.find { it.name == store.getString("look", null) } ?: d.look,
             store.getBoolean("stamp", d.stamp), store.getBoolean("raw", d.raw), store.getFloat("aperture", d.aperture),
             Bokeh.entries.find { it.name == store.getString("bokeh", null) } ?: d.bokeh,
-            store.getFloat("strength", d.strength), store.getBoolean("aiAuto", d.aiAuto),
+            store.getFloat("strength", d.strength), store.getBoolean("proHistogram", d.proHistogram), store.getBoolean("aiAuto", d.aiAuto),
         )
     }
 
