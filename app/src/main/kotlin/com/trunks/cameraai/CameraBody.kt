@@ -164,8 +164,9 @@ fun Tile(name: String, value: String, lit: Boolean, modifier: Modifier = Modifie
 
 /** The switches on the display at the top, for every mode except manual. */
 @Composable
-fun TopTiles(ui: CameraUi, actions: CameraActions, menu: Boolean, onMenu: () -> Unit) {
+fun TopTiles(ui: CameraUi, actions: CameraActions, menu: Boolean, onSkills: () -> Unit, onMenu: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!ui.mode.isScan) Tile(stringResource(R.string.skills), stringResource(if (ui.skill == null) R.string.skills_choose else R.string.on), ui.skill != null, Modifier.weight(1f), onClick = onSkills)
         FlashTile(ui, actions, Modifier.weight(1f))
         TimerTile(ui, actions, Modifier.weight(1f))
         if (!ui.mode.isScan) ShapeTile(ui, actions, Modifier.weight(1f))

@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lessons of the photo skills, see Skills.kt -->
+<resources>
+    <string name="skill_portrait">Chân dung</string>
+    <string name="skill_portrait_why">Khuôn mặt rõ, phông mờ</string>
+    <string-array name="skill_portrait_steps">
+        <item>Đứng cách khoảng 1,5 đến 2 m rồi dùng ống 50 đến 75mm để mặt không bị méo.</item>
+        <item>Để người mẫu quay mặt về phía cửa sổ hoặc chỗ bóng râm sáng.</item>
+        <item>Chạm vào mắt gần máy nhất để lấy nét.</item>
+    </string-array>
+    <string name="angle_portrait_1">Ngang mắt</string>
+    <string name="angle_portrait_1_tip">Đặt máy ngang mắt hoặc ngang ngực, giữ máy thẳng đứng</string>
+    <string name="angle_portrait_2">Lệch một bên</string>
+    <string name="angle_portrait_2_tip">Chừa khoảng trống ở phía người mẫu đang nhìn</string>
+    <string name="angle_portrait_3">Từ trên xuống</string>
+    <string name="angle_portrait_3_tip">Giơ máy cao hơn mắt, để người mẫu ngước lên</string>
+    <string name="skill_full_body">Toàn thân</string>
+    <string name="skill_full_body_why">Khoe trang phục, dáng cân đối</string>
+    <string-array name="skill_full_body_steps">
+        <item>Hạ máy xuống ngang hông để tỉ lệ người tự nhiên.</item>
+        <item>Chừa một chút khoảng trống trên đầu và đừng cắt mất bàn chân.</item>
+        <item>Để người mẫu dồn trọng tâm về chân sau, chân trước bước nhẹ về phía máy.</item>
+    </string-array>
+    <string name="angle_full_body_1">Ngang hông</string>
+    <string name="angle_full_body_1_tip">Hạ máy xuống ngang hông, giữ máy thẳng đứng</string>
+    <string name="angle_full_body_2">Góc thấp</string>
+    <string name="angle_full_body_2_tip">Hạ máy xuống ngang đầu gối rồi ngẩng nhẹ, chân trông dài hơn</string>
+    <string name="angle_full_body_3">Người nhỏ, cảnh rộng</string>
+    <string name="angle_full_body_3_tip">Đặt người vào một phần ba khung để thấy cả cảnh</string>
+    <string name="skill_group">Chụp nhóm</string>
+    <string name="skill_group_why">Ai cũng rõ mặt, không ai bị cắt</string>
+    <string-array name="skill_group_steps">
+        <item>Người cao đứng sau và ở giữa, mọi người đứng sát nhau.</item>
+        <item>Đừng để ai đứng sát mép khung, vì mép ống góc rộng làm mặt bị kéo dài.</item>
+        <item>Hẹn giờ 3 giây và chụp vài tấm để tránh người nhắm mắt.</item>
+    </string-array>
+    <string name="angle_group_1">Ngang ngực</string>
+    <string name="angle_group_1_tip">Đặt máy ngang ngực hàng đầu, giữ thẳng</string>
+    <string name="angle_group_2">Từ trên cao</string>
+    <string name="angle_group_2_tip">Giơ máy lên cao rồi chúc xuống, cả nhóm nhìn lên</string>
+    <string name="skill_kids">Trẻ em, vận động</string>
+    <string name="skill_kids_why">Bắt đúng khoảnh khắc đang chạy</string>
+    <string-array name="skill_kids_steps">
+        <item>Chụp ở nơi nhiều sáng thì ảnh mới đứng hình.</item>
+        <item>Bấm máy sớm một chút, máy chụp liền nhiều tấm và giữ 3 tấm nét nhất.</item>
+        <item>Chừa khoảng trống phía trước hướng chạy.</item>
+    </string-array>
+    <string name="angle_kids_1">Ngang tầm bé</string>
+    <string name="angle_kids_1_tip">Ngồi xuống ngang mắt bé</string>
+    <string name="angle_kids_2">Sát đất, ngước lên</string>
+    <string name="angle_kids_2_tip">Đặt máy gần mặt đất rồi ngẩng lên, cú nhảy trông cao hơn</string>
+    <string name="skill_pet">Thú cưng</string>
+    <string name="skill_pet_why">Ngang mắt con vật, mắt thật nét</string>
+    <string-array name="skill_pet_steps">
+        <item>Ngồi hoặc nằm xuống để máy ngang mắt con vật.</item>
+        <item>Chạm vào mắt con vật để lấy nét.</item>
+        <item>Cầm đồ ăn hoặc đồ chơi sát máy để con vật nhìn vào ống kính.</item>
+    </string-array>
+    <string name="angle_pet_1">Ngang mắt</string>
+    <string name="angle_pet_1_tip">Hạ máy xuống ngang mắt con vật</string>
+    <string name="angle_pet_2">Ngước nhìn</string>
+    <string name="angle_pet_2_tip">Đứng ngay phía trên, để con vật ngước nhìn máy</string>
+    <string name="angle_pet_3">Đang chạy</string>
+    <string name="angle_pet_3_tip">Lia máy theo con vật, máy sẽ chụp liền nhiều tấm</string>
+    <string name="skill_food">Món ăn</string>
+    <string name="skill_food_why">Màu ngon, đúng góc cho từng món</string>
+    <string-array name="skill_food_steps">
+        <item>Đặt món gần cửa sổ, để sáng chiếu từ bên cạnh hoặc phía sau.</item>
+        <item>Tắt đèn flash và dọn bớt đồ thừa quanh đĩa.</item>
+        <item>Bát và đĩa hợp góc 45°, pizza và mâm cơm hợp góc trên xuống, bánh cao hợp góc ngang.</item>
+    </string-array>
+    <string name="angle_food_1">45°</string>
+    <string name="angle_food_1_tip">Nghiêng máy như khi ngồi ăn, hợp với bát và đĩa</string>
+    <string name="angle_food_2">Thẳng từ trên</string>
+    <string name="angle_food_2_tip">Giữ máy song song mặt bàn, hợp với mâm cơm và pizza</string>
+    <string name="angle_food_3">Ngang món</string>
+    <string name="angle_food_3_tip">Hạ máy ngang mặt bàn, hợp với bánh, burger và ly nước</string>
+    <string name="skill_product">Đồ vật, bán hàng</string>
+    <string name="skill_product_why">Sạch, đúng màu, đúng dáng</string>
+    <string-array name="skill_product_steps">
+        <item>Đặt đồ trên nền trơn, cách tường một đoạn.</item>
+        <item>Lùi ra và dùng ống 75mm để đồ không bị méo.</item>
+        <item>Để sáng dịu từ một bên, đặt tờ giấy trắng ở bên kia cho bớt tối.</item>
+    </string-array>
+    <string name="angle_product_1">Chếch nhẹ</string>
+    <string name="angle_product_1_tip">Nhìn hơi từ trên xuống để thấy cả mặt trước và mặt trên</string>
+    <string name="angle_product_2">Chính diện</string>
+    <string name="angle_product_2_tip">Đặt máy ngang đồ vật, canh vào chính giữa</string>
+    <string name="angle_product_3">Xếp phẳng</string>
+    <string name="angle_product_3_tip">Bày đồ trên mặt phẳng rồi chụp thẳng từ trên xuống</string>
+    <string name="skill_plant">Hoa lá, cận cảnh</string>
+    <string name="skill_plant_why">Một bông rõ, phông mờ</string>
+    <string-array name="skill_plant_steps">
+        <item>Chọn một bông đẹp nhất và để phông phía sau thật xa.</item>
+        <item>Trời râm hoặc sáng sớm cho màu lá đẹp hơn nắng gắt.</item>
+        <item>Chờ gió ngừng rồi mới bấm máy.</item>
+    </string-array>
+    <string name="angle_plant_1">Ngang bông hoa</string>
+    <string name="angle_plant_1_tip">Hạ máy xuống ngang bông hoa để phông mờ nhiều hơn</string>
+    <string name="angle_plant_2">Ngước lên trời</string>
+    <string name="angle_plant_2_tip">Đặt máy dưới bông hoa, lấy bầu trời làm phông</string>
+    <string name="angle_plant_3">Từ trên xuống</string>
+    <string name="angle_plant_3_tip">Chụp thẳng từ trên, hợp với hoa nở tròn và tán lá</string>
+    <string name="skill_landscape">Phong cảnh</string>
+    <string name="skill_landscape_why">Có gần, có xa, trời không cháy</string>
+    <string-array name="skill_landscape_steps">
+        <item>Đặt đường chân trời ở một phần ba trên hoặc dưới, đừng để chính giữa.</item>
+        <item>Tìm một vật ở gần như tảng đá hay bụi hoa để ảnh có chiều sâu.</item>
+        <item>Chụp lúc sáng sớm hoặc cuối chiều khi nắng dịu và ấm.</item>
+    </string-array>
+    <string name="angle_landscape_1">Nhiều tiền cảnh</string>
+    <string name="angle_landscape_1_tip">Hạ thấp máy và chúc nhẹ, cho vật ở gần vào khung</string>
+    <string name="angle_landscape_2">Nhiều bầu trời</string>
+    <string name="angle_landscape_2_tip">Ngẩng nhẹ để trời chiếm hai phần ba khung</string>
+    <string name="angle_landscape_3">Nén lớp núi</string>
+    <string name="angle_landscape_3_tip">Dùng ống dài để các lớp núi trông sát nhau</string>
+    <string name="skill_sunset">Hoàng hôn</string>
+    <string name="skill_sunset_why">Giữ màu trời, tạo bóng đen</string>
+    <string-array name="skill_sunset_steps">
+        <item>Chạm vào vùng trời cạnh mặt trời rồi vuốt xuống để giữ màu.</item>
+        <item>Tìm hình dáng rõ như cây, thuyền hoặc người để làm bóng đen.</item>
+        <item>Ở lại thêm 15 phút sau khi mặt trời lặn, màu trời thường đẹp hơn.</item>
+    </string-array>
+    <string name="angle_sunset_1">Chân trời thấp</string>
+    <string name="angle_sunset_1_tip">Để trời chiếm phần lớn, chân trời ở một phần ba dưới</string>
+    <string name="angle_sunset_2">Người bóng đen</string>
+    <string name="angle_sunset_2_tip">Để người đứng trước vùng trời sáng nhất</string>
+    <string name="angle_sunset_3">Mặt trời lớn</string>
+    <string name="angle_sunset_3_tip">Đứng xa vật chính và dùng ống dài để mặt trời to hơn</string>
+    <string name="skill_building">Kiến trúc</string>
+    <string name="skill_building_why">Đường thẳng, khối rõ</string>
+    <string-array name="skill_building_steps">
+        <item>Giữ máy thẳng đứng để tường không bị đổ.</item>
+        <item>Lùi ra xa thay vì ngẩng máy lên.</item>
+        <item>Tìm chỗ đứng chính giữa để hai bên cân nhau.</item>
+    </string-array>
+    <string name="angle_building_1">Đối xứng</string>
+    <string name="angle_building_1_tip">Đứng chính giữa, giữ máy thật thẳng</string>
+    <string name="angle_building_2">Ngước lên</string>
+    <string name="angle_building_2_tip">Đứng sát chân nhà và ngẩng hẳn máy lên</string>
+    <string name="angle_building_3">Chéo góc</string>
+    <string name="angle_building_3_tip">Đứng ở góc nhà để các cạnh chạy vào sâu trong ảnh</string>
+    <string name="skill_street">Đường phố</string>
+    <string name="skill_street_why">Khoảnh khắc và câu chuyện</string>
+    <string-array name="skill_street_steps">
+        <item>Tìm nền đẹp trước rồi chờ người bước vào khung.</item>
+        <item>Dùng ống 35mm và đến gần hơn một chút.</item>
+        <item>Tôn trọng người lạ, hãy hỏi trước khi chụp cận mặt.</item>
+    </string-array>
+    <string name="angle_street_1">Ngang hông</string>
+    <string name="angle_street_1_tip">Hạ máy ngang hông, trông gần gũi và tự nhiên</string>
+    <string name="angle_street_2">Một người trong cảnh</string>
+    <string name="angle_street_2_tip">Chờ một người đi vào vị trí một phần ba</string>
+    <string name="angle_street_3">Từ trên cao</string>
+    <string name="angle_street_3_tip">Đứng trên cầu hoặc ban công, tìm đường chéo và bóng đổ</string>
+    <string name="skill_night_city">Thành phố đêm</string>
+    <string name="skill_night_city_why">Đèn sáng mà vẫn ít nhiễu</string>
+    <string-array name="skill_night_city_steps">
+        <item>Chụp khi trời còn xanh thẫm, ngay sau lúc mặt trời lặn.</item>
+        <item>Tì máy vào lan can hoặc tường và hẹn giờ 3 giây.</item>
+        <item>Sau mưa, mặt đường ướt phản chiếu đèn rất đẹp.</item>
+    </string-array>
+    <string name="angle_night_city_1">Toàn cảnh</string>
+    <string name="angle_night_city_1_tip">Tìm chỗ cao, giữ chân trời thẳng</string>
+    <string name="angle_night_city_2">Vệt đèn xe</string>
+    <string name="angle_night_city_2_tip">Đứng bên đường hoặc trên cầu vượt, tì chắc máy vài giây</string>
+    <string name="angle_night_city_3">Soi bóng nước</string>
+    <string name="angle_night_city_3_tip">Đặt máy sát vũng nước hoặc mặt hồ</string>
+    <string name="skill_water">Thác nước, biển</string>
+    <string name="skill_water_why">Nước mịn như lụa</string>
+    <string-array name="skill_water_steps">
+        <item>Tì máy lên đá hoặc chân máy, đừng cầm tay không.</item>
+        <item>Chọn lúc trời râm, nắng gắt làm nước bị cháy trắng.</item>
+        <item>Cho một tảng đá hoặc cành cây đứng yên vào khung để thấy nước đang chảy.</item>
+    </string-array>
+    <string name="angle_water_1">Thẳng dòng</string>
+    <string name="angle_water_1_tip">Đứng trước dòng nước, giữ máy thẳng</string>
+    <string name="angle_water_2">Sát mặt nước</string>
+    <string name="angle_water_2_tip">Hạ máy gần mặt nước, để dòng chảy dẫn vào ảnh</string>
+    <string name="angle_water_3">Cận dòng nước</string>
+    <string name="angle_water_3_tip">Dùng ống dài lấy một góc thác</string>
+</resources>

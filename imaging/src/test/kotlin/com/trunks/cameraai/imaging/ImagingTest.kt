@@ -289,4 +289,64 @@ class ImagingTest {
         green.rowRange(0, 160).setTo(Scalar(110.0, 160.0, 220.0))
         assertEquals(SceneKind.SKY, ColorGuide.kind(green, emptyList()))
     }
+
+    private fun nudged(photo: Mat, i: Int): Mat = Mat().also {
+        val move = Imgproc.getRotationMatrix2D(Point(photo.cols() / 2.0, photo.rows() / 2.0), .15 * (i % 3 - 1), 1.0)
+        move.put(0, 2, move.get(0, 2)[0] + i % 4 * 2.0); move.put(1, 2, move.get(1, 2)[0] - i % 3 * 2.0)
+        Imgproc.warpAffine(photo, it, move, photo.size(), Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE)
+    }
+
+    @Test fun `bracketed photos keep both bright and dark parts`() {
+        // A scene with far more light on the right than on the left, seen by a camera that clips.
+        val scene = Mat().also { Imgproc.resize(sample("coffee"), it, Size(1200.0, 800.0), 0.0, 0.0, Imgproc.INTER_CUBIC); it.convertTo(it, CvType.CV_32FC3, 1 / 255.0) }
+        Core.pow(scene, 2.2, scene)
+        val ramp = Mat(1, 1200, CvType.CV_32FC3).apply { put(0, 0, FloatArray(3600) { Math.pow(2.0, (it / 3 / 1200.0 - .5) * 8).toFloat() }) }
+        Core.multiply(scene, Mat().also { Core.repeat(ramp, 800, 1, it) }, scene)
+        fun shot(stops: Int, i: Int): Mat {
+            val m = Mat()
+            Core.multiply(scene, Scalar.all(Math.pow(2.0, stops.toDouble())), m)
+            Core.min(m, Scalar.all(1.0), m)
+            Core.pow(m, 1 / 2.2, m)
+            m.convertTo(m, CvType.CV_8UC3, 255.0)
+            Imgproc.circle(m, Point(500.0 + i * 90, 700.0), 30, Scalar(60.0, 160.0, 90.0), -1)
+            return nudged(m, i)
+        }
+        val normal = shot(0, 0)
+        val merged = HdrMerger.merge(normal, listOf(shot(-2, 1), shot(2, 2)))
+        save("hdr_one", normal); save("hdr_joined", merged)
+        fun detail(m: Mat, b: Box) = Sharpness.measure(m, b)
+        val dark = Box(.03f, .1f, .3f, .9f)
+        val bright = Box(.75f, .1f, .97f, .9f)
+        println("hdr dark ${detail(normal, dark)} -> ${detail(merged, dark)}, bright ${detail(normal, bright)} -> ${detail(merged, bright)}")
+        assertTrue(meanLuma(merged.submat(dark.toRect(1200, 800))) > meanLuma(normal.submat(dark.toRect(1200, 800))) * 1.3)
+        assertTrue(meanLuma(merged.submat(bright.toRect(1200, 800))) < meanLuma(normal.submat(bright.toRect(1200, 800))) * .93)
+    }
+
+    @Test fun `long exposure smooths movement or draws light trails`() {
+        val still = Mat().also { Imgproc.resize(sample("coffee"), it, Size(1200.0, 800.0), 0.0, 0.0, Imgproc.INTER_CUBIC); Core.multiply(it, Scalar.all(.4), it) }
+        fun shot(i: Int): Mat {
+            val m = still.clone()
+            Imgproc.circle(m, Point(100.0 + i * 40, 720.0), 26, Scalar(250.0, 240.0, 200.0), -1)
+            val noise = Mat(m.size(), CvType.CV_16SC3).also { Core.randn(it, 0.0, 5.0) }
+            Core.add(m, noise, m, Mat(), CvType.CV_8U)
+            return if (i == 0) m else nudged(m, i)
+        }
+        fun join(trails: Boolean) = LongExposure(shot(0), trails).use { l -> for (i in 1..15) assertTrue(l.add(shot(i))); l.finish() }
+        val smooth = join(false)
+        val lines = join(true)
+        save("long_smooth", smooth); save("long_trails", lines)
+        val path = Box(.12f, .89f, .55f, .91f).toRect(1200, 800)
+        assertTrue(meanLuma(lines.submat(path)) > 180)
+        assertTrue(meanLuma(smooth.submat(path)) < 110)
+        // Everything that stood still is unchanged.
+        val quiet = Box(.3f, .05f, .9f, .7f)
+        assertTrue(psnr(still, smooth, quiet) > 34)
+        assertTrue(psnr(still, lines, quiet) > 30)
+    }
+
+    @Test fun `burst puts the crispest photo first`() {
+        val sharp = sample("chelsea")
+        val photos = listOf(5.0, 0.0, 2.0).map { s -> if (s == 0.0) sharp else Mat().also { Imgproc.GaussianBlur(sharp, it, Size(0.0, 0.0), s) } }
+        detector().use { d -> assertEquals(listOf(1, 2, 0), Burst.rank(photos, photos.map(d::detect))) }
+    }
 }

@@ -13,11 +13,15 @@ import com.trunks.cameraai.imaging.CompositionCoach
 import com.trunks.cameraai.imaging.Corner
 import com.trunks.cameraai.imaging.Detection
 import com.trunks.cameraai.imaging.DocumentScanner
+import com.trunks.cameraai.imaging.Goal
 import com.trunks.cameraai.imaging.Hint
+import com.trunks.cameraai.imaging.Lesson
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.Scene
 import com.trunks.cameraai.imaging.SceneKind
+import com.trunks.cameraai.imaging.SkillCoach
+import com.trunks.cameraai.imaging.SkillId
 import com.trunks.cameraai.imaging.Steady
 import com.trunks.cameraai.imaging.meanLuma
 import kotlin.math.abs
@@ -27,8 +31,8 @@ import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.imgproc.Imgproc
 
-/** What the coach sees, with boxes in the frame as shown on screen. [target] is a point: a box without size. */
-class Sight(val advice: Advice, val subject: Box?, val target: Box?, val luma: Double, val color: ColorAdvice)
+/** What the coach sees, with boxes in the frame as shown on screen. [skill] is the one that suits the picture. [target] is a point: a box without size. */
+class Sight(val advice: Advice, val subject: Box?, val target: Box?, val luma: Double, val color: ColorAdvice, val lesson: Lesson?, val skill: SkillId?)
 
 data class Assists(val histogram: Boolean = false, val peaks: Boolean = false)
 class AssistFrame(val histogram: FloatArray?, val peaks: Bitmap?)
@@ -39,6 +43,7 @@ class FrameAnalyzer(
     private val motion: Motion,
     private val mode: () -> CameraMode,
     private val mirrored: () -> Boolean,
+    private val goal: () -> Goal?,
     private val onAdvice: (Sight) -> Unit,
     private val onPage: (Quad?) -> Unit,
     private val assists: () -> Assists,
@@ -83,7 +88,10 @@ class FrameAnalyzer(
         val scene = portrait.turned(turns)
         val found = engine.detect(scene)
         val luma = meanLuma(scene)
-        val advice = CompositionCoach.advise(Scene(found, motion.roll, luma, motion.shake, motion.pitch.takeIf { !mirrored() }))
+        val seen = Scene(found, motion.roll, luma, motion.shake, motion.pitch.takeIf { !mirrored() })
+        val advice = CompositionCoach.advise(seen)
+        val sideways = turns % 2 == 1
+        val lesson = goal()?.let { SkillCoach.teach(it, seen, sideways) }?.let { Lesson(it.checks, it.subject?.turnedBack(turns), it.frame?.turnedBack(turns)) }
         val color = color(scene, found)
         scene.release()
         val box = advice.subject?.box
@@ -91,7 +99,7 @@ class FrameAnalyzer(
         val target = if (box != null && (advice.hint == Hint.PAN_LEFT || advice.hint == Hint.PAN_RIGHT)) {
             advice.targetX?.let { Box(it, box.centerY, it, box.centerY).turnedBack(turns) }
         } else null
-        onAdvice(Sight(advice, box?.turnedBack(turns), target, luma, color))
+        onAdvice(Sight(advice, box?.turnedBack(turns), target, luma, color, lesson, SkillCoach.suggest(color.kind, found, sideways)))
     }
 
     /** Colour changes slowly, so it is worked out a few times a second and moves there gently. */

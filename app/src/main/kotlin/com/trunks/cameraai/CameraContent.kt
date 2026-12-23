@@ -37,6 +37,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,12 +64,15 @@ import com.trunks.cameraai.imaging.Bokeh
 import com.trunks.cameraai.imaging.ColorAdvice
 import com.trunks.cameraai.imaging.FocalAdvice
 import com.trunks.cameraai.imaging.Hint
+import com.trunks.cameraai.imaging.Lesson
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Quad
+import com.trunks.cameraai.imaging.SkillId
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 /** Everything the camera screen draws around and on top of the preview. */
 data class CameraUi(
@@ -107,9 +111,13 @@ data class CameraUi(
     /** Exposure compensation in stops, made by sliding on the picture. */
     val quickEv: Float = 0f,
     val rawAble: Boolean? = null,
-    /** Photo number in a night burst, or 0. */
+    /** Photo number in a burst, or 0. */
     val burst: Int = 0,
     val burstOf: Int = 0,
+    val skill: ActiveSkill? = null,
+    /** How well the picture follows the skill's angle. */
+    val lesson: Lesson? = null,
+    val suggestedSkill: SkillId? = null,
     val task: String? = null,
     val message: String? = null,
 )
@@ -118,7 +126,7 @@ class CameraActions(
     val shoot: () -> Unit = {}, val mode: (CameraMode) -> Unit = {}, val flip: () -> Unit = {}, val flash: () -> Unit = {},
     val timer: () -> Unit = {}, val settings: (Settings) -> Unit = {}, val pick: () -> Unit = {}, val openLast: () -> Unit = {},
     val openPages: () -> Unit = {}, val focal: (Int) -> Unit = {}, val manual: (Manual) -> Unit = {},
-    val takeColor: (ColorAdvice?) -> Unit = {},
+    val takeColor: (ColorAdvice?) -> Unit = {}, val skill: (SkillId, Int) -> Unit = { _, _ -> }, val endSkill: () -> Unit = {},
 )
 
 enum class Dial(@param:StringRes val label: Int) { SHUTTER(R.string.dial_shutter), ISO(R.string.dial_iso), EV(R.string.dial_ev), FOCUS(R.string.dial_focus), BALANCE(R.string.dial_balance), LOOK(R.string.dial_look) }
@@ -132,27 +140,37 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
     var menu by remember { mutableStateOf(startFn) }
     /** Whether the viewfinder shows its readings, or only the picture. */
     var info by remember { mutableStateOf(true) }
+    /** The tip stays for a while after an angle is chosen, then only until the picture is right. */
+    var fresh by remember(ui.skill?.way) { mutableStateOf(true) }
+    LaunchedEffect(ui.skill?.way) { delay(6000); fresh = false }
+    var skills by remember { mutableStateOf(false) }
     var strengthOpen by remember { mutableStateOf(false) }
     val pro = ui.mode == CameraMode.MANUAL
     val dial = picked?.takeIf { it != Dial.EV || ui.manual.program != Program.MANUAL } ?: ui.manual.program.dial
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        if (pro) ProTopBar(ui, actions, menu, { menu = !menu }) { picked = it; menu = false } else TopTiles(ui, actions, menu) { menu = !menu }
+        if (pro) ProTopBar(ui, actions, menu, { menu = !menu }) { picked = it; menu = false } else TopTiles(ui, actions, menu, { skills = true }) { menu = !menu }
         // The controls get their room first; on a short screen the preview shrinks instead of the shutter button.
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
             Box(Modifier.aspectRatio(3 / 4f).clip(RoundedCornerShape(4.dp)).background(Color.Black)) {
                 preview()
                 ui.peaks?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 if (info) Guides(ui)
-                Column(Modifier.align(Alignment.TopCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) { Notices(ui, hints = info && !pro) }
+                Column(Modifier.align(Alignment.TopCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) { 
+                    Notices(ui, hints = info && !pro)
+                    if (info && ui.lesson != null && ui.settings.coach && ui.burst == 0 && ui.hint != Hint.GOOD) CheckRow(ui.lesson)
+                }
                 Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
                     Column(Modifier.padding(10.dp, 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                         if (menu) MenuPanel(ui, actions, info, { info = !info }) { menu = false; more = true }
                         else {
                             if (pro && dial == Dial.LOOK) LookPanel(ui, actions)
                             else if (pro && info && ui.manual.program == Program.MANUAL && ui.meter != null) ExposureMeter(ui.meter)
-                            if (ui.mode.hasLooks && strengthOpen && ui.settings.look != Look.NONE) {
+                            if ((ui.mode.hasLooks || ui.skill != null) && strengthOpen && ui.settings.look != Look.NONE) {
                                 StrengthRow(ui.settings.strength, Modifier.fillMaxWidth().background(Shade, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp)) { actions.settings(ui.settings.copy(strength = it)) }
                             }
+                            if (ui.skill != null && info && (fresh || ui.hint != Hint.GOOD)) SkillTip(ui.skill.way)
+                            if (ui.mode == CameraMode.LONG) TrailsSwitch(ui.settings, actions.settings)
+                            if (ui.mode == CameraMode.AI) ui.suggestedSkill?.let { SkillOffer(it) { actions.skill(it, 0) } }
                             if (ui.mode == CameraMode.AI) ui.focal?.let { FocalTip(it, actions.focal) }
                             if (!ui.mode.isScan && ui.stops.isNotEmpty()) FocalRow(ui, actions.focal)
                         }
@@ -164,9 +182,9 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
         }
         // The same height in every mode, so that nothing jumps when the dial is turned.
         Box(Modifier.fillMaxWidth().height(98.dp), Alignment.Center) {
-            when (ui.mode) {
+            if (ui.skill != null) SkillPanel(ui.skill, ui, actions) { strengthOpen = !strengthOpen } else when (ui.mode) {
                 CameraMode.AI -> AiPanel(ui, actions)
-                CameraMode.PHOTO, CameraMode.NIGHT -> LookStrip(ui.thumbs, ui.settings.look, ui.suggested) {
+                CameraMode.PHOTO, CameraMode.NIGHT, CameraMode.HDR, CameraMode.ACTION, CameraMode.LONG -> LookStrip(ui.thumbs, ui.settings.look, ui.suggested) {
                     // A second tap on the chosen look opens its strength.
                     if (it == ui.settings.look) strengthOpen = !strengthOpen else actions.settings(ui.settings.copy(look = it))
                 }
@@ -199,6 +217,7 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
             }
         }
     }
+    if (skills) SkillSheet(ui, { actions.skill(it, 0); skills = false }, { actions.endSkill(); skills = false }) { skills = false }
     if (more) MoreSheet(ui.settings, actions.settings) { more = false }
 }
 
@@ -208,6 +227,9 @@ internal val CameraMode.label: Int
         CameraMode.PHOTO -> R.string.mode_photo
         CameraMode.PORTRAIT -> R.string.mode_portrait
         CameraMode.NIGHT -> R.string.mode_night
+        CameraMode.HDR -> R.string.mode_hdr
+        CameraMode.ACTION -> R.string.mode_action
+        CameraMode.LONG -> R.string.mode_long
         CameraMode.MANUAL -> R.string.mode_manual
         CameraMode.DOCUMENT -> R.string.mode_document
         CameraMode.CARD -> R.string.mode_card
@@ -312,9 +334,10 @@ private fun LastShotButton(shot: LastShot?, onClick: () -> Unit) {
 private fun Notices(ui: CameraUi, hints: Boolean) {
     val good = ui.burst == 0 && if (ui.mode.isScan) ui.page != null else ui.hint == Hint.GOOD
     val hint = when {
-        ui.burst > 0 -> stringResource(R.string.night_hold, ui.burst, ui.burstOf)
+        ui.burst > 0 -> stringResource(if (ui.mode == CameraMode.ACTION) R.string.action_running else R.string.night_hold, ui.burst, ui.burstOf)
         ui.mode.isScan -> stringResource(if (ui.page == null) R.string.hint_find_page else if (ui.mode == CameraMode.DOCUMENT && ui.settings.autoScan) R.string.hint_hold_page else R.string.hint_page_found)
         !hints || !ui.settings.coach || ui.hint == null -> null
+        good && ui.skill != null -> stringResource(R.string.skill_good)
         else -> stringResource(ui.hint.label)
     }
     @Composable
@@ -347,6 +370,9 @@ private val Hint.label: Int
         Hint.LOWER_TO_PET -> R.string.hint_lower_pet
         Hint.LOOK_DOWN -> R.string.hint_look_down
         Hint.FROM_ABOVE -> R.string.hint_from_above
+        Hint.POINT_LOWER -> R.string.hint_point_lower
+        Hint.POINT_HIGHER -> R.string.hint_point_higher
+        Hint.FIND_SUBJECT -> R.string.hint_find_subject
         Hint.GOOD -> R.string.hint_good
     }
 
@@ -368,7 +394,8 @@ private fun Guides(ui: CameraUi) {
         if (inside.width < size.width - 1) for (x in listOf(0f, inside.right)) drawRect(Shade, Offset(x, 0f), Size(inside.left, size.height))
         if (inside.height < size.height - 1) for (y in listOf(0f, inside.bottom)) drawRect(Shade, Offset(0f, y), Size(size.width, inside.top))
 
-        if (ui.settings.grid) for (i in 1..2) {
+        if (ui.skill != null) skillGuide(ui.skill.way.guide, inside)
+        else if (ui.settings.grid) for (i in 1..2) {
             val x = inside.left + inside.width * i / 3
             val y = inside.top + inside.height * i / 3
             drawLine(Color(0x59FFFFFF), Offset(x, inside.top), Offset(x, inside.bottom), 1.dp.toPx())
@@ -413,6 +440,7 @@ private fun Guides(ui: CameraUi) {
             val reach = Offset(cos(angle).toFloat(), sin(angle).toFloat()) * 44.dp.toPx()
             drawLine(if (level) Confirm else Color.White, center - reach, center + reach, 2.5.dp.toPx(), StrokeCap.Round)
         }
+        ui.lesson?.frame?.let { goalFrame(it, ui.hint == Hint.GOOD, accent) }
         ui.subject?.let { box ->
             val color = if (ui.hint == Hint.GOOD) Confirm else Color.White
             val l = box.left * size.width; val r = box.right * size.width

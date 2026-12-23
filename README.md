@@ -1,12 +1,16 @@
 # Camera AI
 
-Ứng dụng camera Android chạy hoàn toàn trên máy: chọn tiêu cự, chỉnh tay, chụp RAW, chân dung xóa phông, chụp đêm, chế độ AI (góc chụp, tiêu cự, màu), 21 màu phim và máy cơ, gợi ý căn góc, scan tài liệu và thẻ, đọc chữ tiếng Việt, làm nét vật thể mờ. Ứng dụng không xin quyền Internet.
+Ứng dụng camera Android chạy hoàn toàn trên máy: chọn tiêu cự, chỉnh tay, chụp RAW, chân dung xóa phông, chụp đêm, HDR, chụp hành động, phơi sáng dài, 14 kỹ năng chụp có hướng dẫn góc máy, chế độ AI (góc chụp, tiêu cự, màu), 21 màu phim và máy cơ, gợi ý căn góc, scan tài liệu và thẻ, đọc chữ tiếng Việt, làm nét vật thể mờ. Ứng dụng không xin quyền Internet.
 
 ## Cấu trúc
 
 - `imaging/`: xử lý ảnh bằng OpenCV và ONNX Runtime. Không phụ thuộc Android nên kiểm thử được trên máy tính.
 - `app/`: giao diện Compose, CameraX, lưu ảnh và PDF.
 - `tools/export_deblur.py`: tạo lại `app/src/main/assets/deblur.onnx`.
+
+## Kỹ năng chụp
+
+`Skills.kt` giữ dữ liệu của từng kỹ năng (chế độ, màu, tiêu cự, góc máy, khung mẫu), lời hướng dẫn nằm trong `res/values/skills.xml`, còn `Skill.kt` trong `:imaging` so cảnh đang ngắm với góc đã chọn. Muốn thêm kỹ năng thì thêm một mục vào `SkillId` và một mục cùng thứ tự vào `SKILLS`.
 
 ## Biên dịch
 

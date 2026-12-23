@@ -32,6 +32,8 @@ import com.trunks.cameraai.imaging.PortraitSettings
 import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.ScanStyle
 import com.trunks.cameraai.imaging.SceneKind
+import com.trunks.cameraai.imaging.SkillCoach
+import com.trunks.cameraai.imaging.SkillId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -295,4 +297,77 @@ class ScreensTest {
     fun small_scan() = show("small_scan") {
         ScanContent(ScanUi(0, 2, ScanStyle.GRAY), ScanActions()) { Image(sample("receipt").asImageBitmap(), null, Modifier.fillMaxSize()) }
     }
+
+    private fun using(id: SkillId, angle: Int = 0) = ActiveSkill(id, angle, CameraMode.PHOTO, Settings())
+    private fun lesson(active: ActiveSkill, box: Box?, pitch: Float) =
+        SkillCoach.teach(active.way.goal, com.trunks.cameraai.imaging.Scene(listOfNotNull(box?.let { Detection(it, 41, .9f) }), 1f, 120.0, 0f, pitch), false)
+
+    @Test fun skill_food() {
+        val active = using(SkillId.FOOD)
+        val cup = Box(.05f, .1f, .8f, .75f)
+        var picked = -1
+        var look: Look? = null
+        show("skill_food") {
+            CameraContent(
+                CameraUi(settings = Settings().with(active.skill, active.way), skill = active, lesson = lesson(active, cup, -12f), hint = Hint.POINT_LOWER, subject = cup, tilt = 1f, stops = stops, mm = 50f, thumbs = thumbs("coffee")),
+                CameraActions(skill = { _, i -> picked = i }, settings = { look = it.look }),
+            ) { Scene("coffee") }
+        }
+        rule.onNodeWithText("Nâng máy lên cao, chúc xuống thêm").assertIsDisplayed()
+        rule.onNodeWithText("Thẳng từ trên").performClick()
+        assertEquals(1, picked)
+        rule.onNodeWithText("Tự nhiên").performClick()
+        assertEquals(Look.NONE, look)
+    }
+
+    @Test fun skill_good_portrait() {
+        val active = using(SkillId.PORTRAIT)
+        val person = Box(.17f, .1f, .85f, .98f)
+        show("skill_portrait") {
+            CameraContent(
+                CameraUi(
+                    mode = CameraMode.PORTRAIT, settings = Settings().with(active.skill, active.way), skill = active, hint = Hint.GOOD, subject = person, tilt = 0f, stops = stops, mm = 75f, thumbs = thumbs("astronaut"),
+                    lesson = SkillCoach.teach(active.way.goal, com.trunks.cameraai.imaging.Scene(listOf(Detection(person, 0, .9f)), 0f, 120.0, 0f, 0f), false),
+                ), CameraActions(),
+            ) { Scene("astronaut") }
+        }
+        rule.onNodeWithText("Đúng góc rồi, chụp thôi").assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "vi-w360dp-h640dp-xhdpi") fun small_skill_trails() {
+        val active = using(SkillId.NIGHT_CITY, 1)
+        show("small_skill") {
+            CameraContent(CameraUi(mode = CameraMode.LONG, settings = Settings().with(active.skill, active.way), skill = active, lesson = lesson(active, null, 0f), hint = Hint.GOOD, tilt = 0f, stops = stops, mm = 23f), CameraActions()) { Scene("coffee") }
+        }
+    }
+
+    @Test fun skill_list() {
+        var picked: SkillId? = null
+        show("skill_list") { SkillList(null, SkillId.FOOD, { picked = it }) {} }
+        rule.onNodeWithText("Thú cưng").performClick()
+        assertEquals(SkillId.PET, picked)
+    }
+
+    @Test fun skill_steps() {
+        var ended = false
+        show("skill_steps") { SkillList(using(SkillId.WATER), null, {}) { ended = true } }
+        rule.onNodeWithText("Tắt kỹ năng").performClick()
+        assertTrue(ended)
+    }
+
+    @Test fun ai_offers_a_skill() {
+        var picked: SkillId? = null
+        show("ai_skill") {
+            CameraContent(
+                CameraUi(mode = CameraMode.AI, stops = stops, mm = 23f, hint = Hint.LOOK_DOWN, suggestedSkill = SkillId.FOOD, focal = FocalAdvice(50, FocalReason.LESS_STRETCH), color = ColorAdvice(SceneKind.FOOD, ColorParams(), Look.VIVID)),
+                CameraActions(skill = { id, _ -> picked = id }),
+            ) { Scene("coffee") }
+        }
+        rule.onNodeWithText("✦ Thử kỹ năng Món ăn").performClick()
+        assertEquals(SkillId.FOOD, picked)
+    }
+
+    @Test fun mode_long() = show("mode_long") { CameraContent(CameraUi(mode = CameraMode.LONG, stops = stops, mm = 23f, burst = 5, burstOf = 16, busy = true, thumbs = thumbs("coffee")), CameraActions()) { Scene("coffee") } }
+
+    @Test fun mode_hdr() = show("mode_hdr") { CameraContent(CameraUi(mode = CameraMode.HDR, stops = stops, mm = 23f, thumbs = thumbs("coffee"), hint = Hint.GOOD), CameraActions()) { Scene("coffee") } }
 }

@@ -138,7 +138,7 @@
     <string name="mode_portrait">Chân dung</string>
     <string name="mode_night">Đêm</string>
     <string name="night_hold">Giữ chắc máy… %1$d/%2$d</string>
-    <string name="joining">Đang ghép ảnh đêm…</string>
+    <string name="joining">Đang ghép ảnh…</string>
     <string name="blurring">Đang xóa phông…</string>
     <string name="bokeh_round">Tròn</string>
     <string name="bokeh_swirl">Xoáy</string>
@@ -229,4 +229,32 @@
     <string name="dial_locked">Điện thoại không cho ứng dụng chỉnh mục này</string>
     <string name="slide_ev">Vuốt lên xuống để chỉnh sáng</string>
     <string name="dial_reset">Đặt lại</string>
+
+    <string name="mode_hdr">HDR</string>
+    <string name="mode_action">Hành động</string>
+    <string name="mode_long">Phơi lâu</string>
+    <string name="action_running">Đang chụp… %1$d/%2$d</string>
+    <string name="action_kept">Đã giữ %1$d tấm nét nhất</string>
+    <string name="choosing">Đang chọn tấm nét nhất…</string>
+    <string name="long_smooth">Nước mịn</string>
+    <string name="long_trails">Vệt đèn</string>
+
+    <string name="skills">Kỹ năng</string>
+    <string name="skills_choose">Chọn</string>
+    <string name="skills_title">Bạn muốn chụp gì?</string>
+    <string name="skills_about">Máy sẽ chọn sẵn chế độ, tiêu cự và màu, rồi chỉ bạn cách cầm máy.</string>
+    <string name="skills_people">Người và thú cưng</string>
+    <string name="skills_things">Đồ vật</string>
+    <string name="skills_places">Cảnh</string>
+    <string name="skills_suggested">Hợp với cảnh đang ngắm</string>
+    <string name="skill_end">Tắt kỹ năng</string>
+    <string name="skill_offer">Thử kỹ năng %1$s</string>
+    <string name="skill_good">Đúng góc rồi, chụp thôi</string>
+    <string name="check_level">Thẳng</string>
+    <string name="check_angle">Góc</string>
+    <string name="check_size">Cỡ</string>
+    <string name="check_place">Vị trí</string>
+    <string name="hint_point_lower">Nâng máy lên cao, chúc xuống thêm</string>
+    <string name="hint_point_higher">Hạ máy thấp xuống, ngẩng lên thêm</string>
+    <string name="hint_find_subject">Đưa chủ thể vào khung mẫu</string>
 </resources>

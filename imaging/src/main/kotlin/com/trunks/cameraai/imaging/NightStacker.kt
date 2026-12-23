@@ -1,15 +1,11 @@
 package com.trunks.cameraai.imaging
 
 import org.opencv.core.Core
-import org.opencv.core.CvException
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.Scalar
 import org.opencv.core.Size
-import org.opencv.core.TermCriteria
 import org.opencv.imgproc.Imgproc
-import org.opencv.video.Video
-import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -19,11 +15,10 @@ import kotlin.math.sqrt
  * things that moved are taken from the first photo only. Photos are added one at a time to save memory.
  */
 class NightStacker(first: Mat) : AutoCloseable {
-    val size: Size = first.size()
+    private val aligner = Aligner(first)
+    val size get() = aligner.size
     private val sum = Mat().also { first.convertTo(it, CvType.CV_32FC3) }
     private val weight = Mat(size, CvType.CV_32F, Scalar(1.0))
-    private val scale = (ALIGN_SIDE / maxOf(first.cols(), first.rows())).coerceAtMost(1.0)
-    private val reference = small(first)
     private val noise = noiseOf(first)
 
     /** How many photos are in the picture, the first one included. */
@@ -32,42 +27,26 @@ class NightStacker(first: Mat) : AutoCloseable {
 
     /** Adds a photo. Returns false when it does not line up, in which case it is left out. */
     fun add(photo: Mat): Boolean {
-        require(photo.size() == size) { "every photo must have the same size" }
-        val view = small(photo)
-        val shift = Mat.eye(2, 3, CvType.CV_32F)
-        val matched = try {
-            Video.findTransformECC(reference, view, shift, Video.MOTION_EUCLIDEAN, TermCriteria(TermCriteria.COUNT + TermCriteria.EPS, 60, 1e-5), Mat(), 5)
-        } catch (e: CvException) {
-            0.0 // it did not converge
-        }
-        // The move was measured on the small copy.
-        for (row in 0..1) shift.put(row, 2, shift.get(row, 2)[0] / scale)
-        val far = maxOf(abs(shift.get(0, 2)[0]), abs(shift.get(1, 2)[0])) > maxOf(size.width, size.height) * .1
-        if (matched < .6 || far) { view.release(); shift.release(); return false }
-
-        val lined = Mat()
-        Imgproc.warpAffine(photo, lined, shift, size, Imgproc.INTER_LINEAR or Imgproc.WARP_INVERSE_MAP, Core.BORDER_CONSTANT, Scalar.all(0.0))
-        val inside = Mat(size, CvType.CV_8U, Scalar(255.0))
-        Imgproc.warpAffine(inside, inside, shift, size, Imgproc.INTER_NEAREST or Imgproc.WARP_INVERSE_MAP, Core.BORDER_CONSTANT, Scalar.all(0.0))
-
+        val moved = aligner.line(photo) ?: return false
+        val lined = moved.photo
         val trust = trust(lined)
-        trust.setTo(Scalar(0.0), Mat().also { Core.bitwise_not(inside, it) })
+        trust.setTo(Scalar(0.0), Mat().also { Core.bitwise_not(moved.inside, it) })
         val three = Mat()
         Core.merge(listOf(trust, trust, trust), three)
         lined.convertTo(lined, CvType.CV_32FC3)
         Core.multiply(lined, three, lined)
         Core.add(sum, lined, sum)
         Core.add(weight, trust, weight)
-        listOf(view, shift, lined, inside, trust, three).forEach { it.release() }
+        listOf(lined, moved.inside, trust, three).forEach { it.release() }
         used++
         return true
     }
 
     /** 1 where the photo agrees with the first one, falling to 0 where something moved. */
     private fun trust(lined: Mat): Mat {
-        val view = small(lined)
+        val view = aligner.small(lined)
         val diff = Mat()
-        Core.absdiff(view, reference, diff)
+        Core.absdiff(view, aligner.reference, diff)
         diff.convertTo(diff, CvType.CV_32F)
         // The blurred copies hold much less noise than single pixels, so a difference beyond this is real movement.
         val allowed = 3.0 + noise * .6
@@ -80,14 +59,6 @@ class NightStacker(first: Mat) : AutoCloseable {
         view.release()
         diff.release()
         return full
-    }
-
-    private fun small(photo: Mat): Mat {
-        val gray = Mat()
-        Imgproc.cvtColor(photo, gray, Imgproc.COLOR_RGB2GRAY)
-        if (scale < 1) Imgproc.resize(gray, gray, Size(), scale, scale, Imgproc.INTER_AREA)
-        Imgproc.GaussianBlur(gray, gray, Size(5.0, 5.0), 0.0)
-        return gray
     }
 
     /** Spread of the pixel noise, from how much each pixel differs from its neighbours (Immerkaer's method). */
@@ -159,7 +130,5 @@ class NightStacker(first: Mat) : AutoCloseable {
         ycc.release()
     }
 
-    override fun close() = listOf(sum, weight, reference).forEach { it.release() }
-
-    private companion object { const val ALIGN_SIDE = 900.0 }
+    override fun close() { aligner.close(); sum.release(); weight.release() }
 }

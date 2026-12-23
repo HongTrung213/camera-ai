@@ -43,8 +43,11 @@ import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class WhiteBalance(val mode: Int) {
     AUTO(CameraMetadata.CONTROL_AWB_MODE_AUTO),
@@ -276,6 +279,18 @@ class CameraController(private val context: Context, private val view: PreviewVi
         }
         Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(options.build())
         if (exposure == null && next.ev in abilities.value.ev) camera.cameraControl.setExposureCompensationIndex(next.ev)
+    }
+
+    /** Makes the picture [stops] brighter or darker than usual and waits until the camera has done so. */
+    suspend fun expose(stops: Float) {
+        val camera = camera ?: return
+        val able = abilities.value
+        if (able.evStep <= 0) return
+        val done = camera.cameraControl.setExposureCompensationIndex((stops / able.evStep).roundToInt().coerceIn(able.ev))
+        withTimeoutOrNull(1500) {
+            suspendCancellableCoroutine { wait -> done.addListener({ if (wait.isActive) wait.resume(Unit) }, ContextCompat.getMainExecutor(context)) }
+        }
+        delay(200) // a few more frames, so that the exposure settles
     }
 
     fun zoom(ratio: Float) {
