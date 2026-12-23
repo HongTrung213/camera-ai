@@ -152,7 +152,7 @@ fun DialRow(ui: CameraUi, open: Dial?, onOpen: (Dial) -> Unit) {
     }
 }
 
-private fun evLabel(ev: Float) = if (abs(ev) < .05f) "±0" else "%+.1f".format(Locale.ROOT, ev)
+internal fun evLabel(ev: Float) = if (abs(ev) < .05f) "±0" else "%+.1f".format(Locale.ROOT, ev)
 
 /** The looks above the wheel, with pictures. */
 @Composable

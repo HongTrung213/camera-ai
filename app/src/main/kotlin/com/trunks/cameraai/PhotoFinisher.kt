@@ -17,20 +17,25 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import org.opencv.core.Mat
 
+/** Long side over short side. */
 enum class Shape(val label: String, val ratio: Float) {
-    FOUR_THREE("4:3", 4 / 3f), THREE_TWO("3:2", 3 / 2f), SIXTEEN_NINE("16:9", 16 / 9f), SQUARE("1:1", 1f)
+    SQUARE("1:1", 1f), FIVE_FOUR("5:4", 5 / 4f), FOUR_THREE("4:3", 4 / 3f), THREE_TWO("3:2", 3 / 2f), SIXTEEN_NINE("16:9", 16 / 9f),
+    TWO_ONE("2:1", 2f), FULL("Full", 20 / 9f), CINEMA("21:9", 21 / 9f), PANORAMA("65:24", 65 / 24f);
+
+    /** @param screen height of the screen over its width, which FULL takes over */
+    fun on(screen: Float) = if (this == FULL) screen.coerceAtLeast(4 / 3f) else ratio
 }
 
 /** How a photo should look when it is saved. */
-data class Finish(val shape: Shape = Shape.FOUR_THREE, val look: Look = Look.NONE, val frame: Boolean = false, val stamp: Boolean = false, val name: String = "", val mm: Int? = null, val strength: Float = 1f, val first: ColorParams = ColorParams()) {
+data class Finish(val ratio: Float = Shape.FOUR_THREE.ratio, val look: Look = Look.NONE, val frame: Boolean = false, val stamp: Boolean = false, val name: String = "", val mm: Int? = null, val strength: Float = 1f, val first: ColorParams = ColorParams()) {
     /** True when the camera's own file can be kept untouched. */
-    val isPlain get() = shape == Shape.FOUR_THREE && (look == Look.NONE || strength == 0f) && first.isNeutral && !frame && !stamp
+    val isPlain get() = ratio == Shape.FOUR_THREE.ratio && (look == Look.NONE || strength == 0f) && first.isNeutral && !frame && !stamp
 }
 
 object PhotoFinisher {
     /** Returns a new picture; [photo] is not changed. */
     fun finish(photo: Mat, finish: Finish, exif: ExifInterface): Mat {
-        val shaped = cropTo(photo, finish.shape.ratio)
+        val shaped = cropTo(photo, finish.ratio)
         val styled = finish.look.apply(shaped, finish.strength, finish.first)
         shaped.release()
         if (!finish.frame && !finish.stamp) return styled

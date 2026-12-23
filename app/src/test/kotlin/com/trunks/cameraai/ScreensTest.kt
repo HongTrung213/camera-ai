@@ -14,6 +14,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -144,7 +146,7 @@ class ScreensTest {
         val made = thumbs("coffee")
         show("camera_looks") { CameraContent(CameraUi(stops = stops, zoom = zoom, mm = 23f, settings = Settings(look = Look.WARM_FILM, strength = .7f), thumbs = made, suggested = Look.VIVID), CameraActions()) { Scene("coffee") } }
         rule.onNodeWithText("Phim ấm").performClick()
-        rule.onNodeWithText("70%").assertIsDisplayed()
+        rule.onAllNodesWithText("70%").onFirst().assertIsDisplayed() // on the look and beside the slider
         rule.onRoot().captureRoboImage("build/screens/camera_looks.png", RoborazziOptions())
     }
 
@@ -184,7 +186,8 @@ class ScreensTest {
         var s = Settings()
         show("manual_fn") { CameraContent(byHand, CameraActions(settings = { s = it }), startFn = true) { Scene("astronaut") } }
         rule.onNodeWithText("Tỉ lệ").performClick()
-        assertEquals(Shape.THREE_TWO, s.shape)
+        rule.onNodeWithText("1:1").performClick()
+        assertEquals(Shape.SQUARE, s.shape)
     }
 
     @Test fun manual_look() {
@@ -254,7 +257,7 @@ class ScreensTest {
     }
 
     @Test fun editor_blur() = show("editor_blur") {
-        EditorContent(EditorUi(sample("astronaut"), sample("astronaut"), portrait = PortraitSettings()), EditorActions(), startTab = 1)
+        EditorContent(EditorUi(sample("astronaut"), sample("astronaut"), portrait = PortraitSettings()), EditorActions(), startTab = 2)
     }
 
     @Test fun date_stamp() {
@@ -278,7 +281,7 @@ class ScreensTest {
 
     @Test fun editor_sharpen() {
         val photo = sample("coffee")
-        show("editor_sharpen") { EditorContent(EditorUi(photo, photo, found = listOf(cup), blurred = setOf(cup), selected = cup, canUndo = true), EditorActions(), startTab = 2) }
+        show("editor_sharpen") { EditorContent(EditorUi(photo, photo, found = listOf(cup), blurred = setOf(cup), selected = cup, canUndo = true), EditorActions(), startTab = 3) }
         rule.onNodeWithText("Làm nét vật này (mờ)").assertIsDisplayed()
     }
 
@@ -303,7 +306,7 @@ class ScreensTest {
 
     private fun using(id: SkillId, angle: Int = 0) = ActiveSkill(id, angle, CameraMode.PHOTO, Settings())
     private fun lesson(active: ActiveSkill, box: Box?, pitch: Float) =
-        SkillCoach.teach(active.way.goal, com.trunks.cameraai.imaging.Scene(listOfNotNull(box?.let { Detection(it, 41, .9f) }), 1f, 120.0, 0f, pitch), false)
+        SkillCoach.teach(active.way.goal, com.trunks.cameraai.imaging.Scene(listOfNotNull(box?.let { Detection(it, 41, .9f) }), 1f, 120.0, 0f, pitch))
 
     @Test fun skill_food() {
         val active = using(SkillId.FOOD)
@@ -330,7 +333,7 @@ class ScreensTest {
             CameraContent(
                 CameraUi(
                     mode = CameraMode.PORTRAIT, settings = Settings().with(active.skill, active.way), skill = active, hint = Hint.GOOD, subject = person, tilt = 0f, stops = stops, zoom = zoom, mm = 75f, thumbs = thumbs("astronaut"),
-                    lesson = SkillCoach.teach(active.way.goal, com.trunks.cameraai.imaging.Scene(listOf(Detection(person, 0, .9f)), 0f, 120.0, 0f, 0f), false),
+                    lesson = SkillCoach.teach(active.way.goal, com.trunks.cameraai.imaging.Scene(listOf(Detection(person, 0, .9f)), 0f, 120.0, 0f, 0f)),
                 ), CameraActions(),
             ) { Scene("astronaut") }
         }
@@ -358,16 +361,46 @@ class ScreensTest {
         assertTrue(ended)
     }
 
-    @Test fun ai_offers_a_skill() {
-        var picked: SkillId? = null
+    @Test fun ai_teaches_the_angle() {
+        val active = using(SkillId.FOOD)
+        val box = Box(.05f, .1f, .8f, .75f)
         show("ai_skill") {
             CameraContent(
-                CameraUi(mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.LOOK_DOWN, suggestedSkill = SkillId.FOOD, focal = FocalAdvice(50, FocalReason.LESS_STRETCH), color = ColorAdvice(SceneKind.FOOD, ColorParams(), Look.VIVID)),
-                CameraActions(skill = { id, _ -> picked = id }),
+                CameraUi(
+                    mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.POINT_LOWER, subject = box, lesson = lesson(active, box, -12f), suggestedSkill = SkillId.FOOD, plan = com.trunks.cameraai.imaging.ShotPlan.HDR,
+                    focal = FocalAdvice(50, FocalReason.LESS_STRETCH), color = ColorAdvice(SceneKind.FOOD, ColorParams(exposure = .2f), Look.VIVID),
+                ), CameraActions(),
             ) { Scene("coffee") }
         }
-        rule.onNodeWithText("✦ Thử kỹ năng Món ăn").performClick()
-        assertEquals(SkillId.FOOD, picked)
+        rule.onNodeWithText("Món ăn · 45° · Rực rỡ").assertIsDisplayed()
+    }
+
+    private fun shaped(shape: Shape) = CameraUi(settings = Settings(shape = shape), stops = stops, zoom = zoom, mm = 23f, thumbs = thumbs("coffee"), hint = Hint.GOOD, subject = Box(.3f, .1f, .7f, .6f), tilt = 0f)
+    @Test fun shape_full() = show("shape_full") { CameraContent(shaped(Shape.FULL), CameraActions()) { Scene("coffee") } }
+    @Test fun shape_wide() = show("shape_16_9") { CameraContent(shaped(Shape.SIXTEEN_NINE), CameraActions()) { Scene("coffee") } }
+    @Test @Config(qualifiers = "vi-w360dp-h640dp-xhdpi") fun shape_small() = show("shape_small") { CameraContent(shaped(Shape.FULL), CameraActions()) { Scene("coffee") } }
+
+    @Test fun shape_choice() {
+        var shape = Shape.FOUR_THREE
+        rule.setContent { CameraAiTheme { Surface(Modifier.fillMaxSize()) { CameraContent(shaped(Shape.SQUARE), CameraActions(settings = { shape = it.shape })) { Scene("coffee") } } } }
+        rule.onNodeWithText("Tỉ lệ").performClick()
+        rule.onRoot().captureRoboImage("build/screens/shape_choice.png", RoborazziOptions())
+        rule.onNodeWithText("Full").performClick()
+        assertEquals(Shape.FULL, shape)
+    }
+
+    @Test fun mode_list() {
+        var mode = CameraMode.PHOTO
+        show("mode_list") { ModeList(CameraMode.PHOTO) { mode = it } }
+        rule.onNodeWithText("Phơi lâu").performClick()
+        assertEquals(CameraMode.LONG, mode)
+    }
+
+    @Test fun editor_adjust() {
+        var p = ColorParams()
+        show("editor_adjust") { EditorContent(EditorUi(sample("coffee"), sample("coffee"), ColorParams(exposure = .3f), Look.TRUE_TONE), EditorActions(change = { p = it }), startTab = 1) }
+        rule.onNodeWithText("Ảnh gốc").performClick()
+        assertTrue(p.isNeutral)
     }
 
     @Test fun mode_long() = show("mode_long") { CameraContent(CameraUi(mode = CameraMode.LONG, stops = stops, zoom = zoom, mm = 23f, burst = 5, burstOf = 16, busy = true, thumbs = thumbs("coffee")), CameraActions()) { Scene("coffee") } }

@@ -111,14 +111,6 @@ private fun OverlayText(text: String, color: Color, modifier: Modifier = Modifie
 @Composable
 fun SkillTip(angle: Angle) = OverlayText(stringResource(angle.tip), Color.White)
 
-/** Tap to use the skill that suits the picture. */
-@Composable
-fun SkillOffer(id: SkillId, onUse: () -> Unit) = Text(
-    "✦ " + stringResource(R.string.skill_offer, stringResource(id.skill.name)),
-    Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable(role = Role.Button, onClick = onUse).padding(16.dp, 9.dp),
-    color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-)
-
 @Composable
 fun TrailsSwitch(s: Settings, onChange: (Settings) -> Unit) = Row(Modifier.background(Shade, CircleShape).padding(3.dp)) {
     for ((trails, name) in listOf(false to R.string.long_smooth, true to R.string.long_trails)) {

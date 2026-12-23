@@ -1,5 +1,6 @@
 package com.trunks.cameraai.imaging
 
+import kotlin.math.abs
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
@@ -8,7 +9,6 @@ import org.opencv.core.MatOfInt
 import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
-import kotlin.math.abs
 
 object Assist {
     /** Brightness spread in [bins] steps, each 0..1 of the tallest. */
@@ -53,6 +53,27 @@ fun cropTo(rgb: Mat, ratio: Float): Mat {
     val x = (rgb.cols() - w) / 2
     val y = (rgb.rows() - h) / 2
     return rgb.submat(y, y + h, x, x + w).let { part -> part.clone().also { part.release() } }
+}
+
+/**
+ * Turns a photo taken with a slightly tilted phone upright and cuts off the empty corners, keeping its shape.
+ *
+ * @param degrees how far the camera was turned clockwise
+ */
+fun straighten(rgb: Mat, degrees: Float): Mat {
+    val w = rgb.cols()
+    val h = rgb.rows()
+    val turn = Imgproc.getRotationMatrix2D(org.opencv.core.Point(w / 2.0, h / 2.0), -degrees.toDouble(), 1.0)
+    val turned = Mat()
+    Imgproc.warpAffine(rgb, turned, turn, rgb.size(), Imgproc.INTER_CUBIC, Core.BORDER_REPLICATE)
+    turn.release()
+    val a = Math.toRadians(abs(degrees).toDouble())
+    val part = 1 / (kotlin.math.cos(a) + maxOf(w, h) / minOf(w, h).toDouble() * kotlin.math.sin(a))
+    val cw = (w * part).toInt()
+    val ch = (h * part).toInt()
+    val x = (w - cw) / 2
+    val y = (h - ch) / 2
+    return turned.submat(y, y + ch, x, x + cw).let { it.clone().also { _ -> it.release(); turned.release() } }
 }
 
 /** Says when to take a document photo by itself: once per page, after it has been held still. */

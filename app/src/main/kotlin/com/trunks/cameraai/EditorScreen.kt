@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -46,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -55,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -116,21 +120,26 @@ fun EditorContent(ui: EditorUi, actions: EditorActions, startTab: Int = 0) {
             IconButton(actions.share, enabled = idle) { Icon(painterResource(R.drawable.ic_share), stringResource(R.string.share)) }
             Button(actions.save, Modifier.padding(start = 4.dp, end = 8.dp), enabled = idle) { Text(stringResource(if (ui.saving) R.string.saving else R.string.save)) }
         }
-        Photo(ui, picking = tab == 2, focusing = tab == 1 && ui.portrait != null, actions, Modifier.weight(1f).fillMaxWidth())
+        Photo(ui, picking = tab == 3, focusing = tab == 2 && ui.portrait != null, actions, Modifier.weight(1f).fillMaxWidth())
         Text(
             ui.message ?: stringResource(R.string.hold_to_compare), Modifier.fillMaxWidth().padding(8.dp),
             color = if (ui.message != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
         )
         PrimaryTabRow(tab) {
-            Tab(tab == 0, { tab = 0 }, text = { Text(stringResource(R.string.tab_color)) })
-            Tab(tab == 1, { tab = 1 }, text = { Text(stringResource(R.string.tab_blur)) })
-            Tab(tab == 2, { tab = 2 }, text = { Text(stringResource(R.string.tab_sharpen)) })
+            listOf(R.string.tab_color, R.string.tab_adjust, R.string.tab_blur, R.string.tab_sharpen).forEachIndexed { i, name ->
+                // The text slot of a tab has side margins that cut the longest name on a phone.
+                Tab(tab == i, { tab = i }, Modifier.height(48.dp), unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+                    Text(stringResource(name), style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
+                }
+            }
         }
-        Box(Modifier.fillMaxWidth().height(264.dp)) {
+        // As low as the controls allow, because the photo matters most.
+        Box(Modifier.fillMaxWidth().height(168.dp)) {
             when (tab) {
                 0 -> ColorPanel(ui, idle, actions)
-                1 -> BlurPanel(ui, idle, actions)
+                1 -> AdjustPanel(ui, idle, actions)
+                2 -> BlurPanel(ui, idle, actions)
                 else -> SharpenPanel(ui, idle, actions)
             }
         }
@@ -175,65 +184,73 @@ private fun Photo(ui: EditorUi, picking: Boolean, focusing: Boolean, actions: Ed
 }
 
 @Composable
-private fun ColorPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions) {
+private fun ColorPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions) = Column(Modifier.fillMaxSize().padding(vertical = 14.dp), Arrangement.spacedBy(8.dp)) {
+    LookStrip(ui.thumbs, ui.look, null, enabled, onPick = actions.look)
+    if (ui.look != Look.NONE) StrengthRow(ui.strength, Modifier.padding(horizontal = 16.dp), enabled, actions.strength)
+}
+
+private enum class Adjustment(@param:StringRes val label: Int, val of: (ColorParams) -> Float, val set: ColorParams.(Float) -> ColorParams) {
+    EXPOSURE(R.string.exposure, { it.exposure }, { copy(exposure = it) }),
+    CONTRAST(R.string.contrast, { it.contrast }, { copy(contrast = it) }),
+    HIGHLIGHTS(R.string.highlights, { it.highlights }, { copy(highlights = it) }),
+    SHADOWS(R.string.shadows, { it.shadows }, { copy(shadows = it) }),
+    SATURATION(R.string.saturation, { it.saturation }, { copy(saturation = it) }),
+    WARMTH(R.string.warmth, { it.warmth }, { copy(warmth = it) }),
+}
+
+/** Pick what to change, then change it with the one slider. */
+@Composable
+private fun AdjustPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions) {
+    var now by rememberSaveable { mutableStateOf(Adjustment.EXPOSURE) }
     val p = ui.params
-    val look = ui.look
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-        LookStrip(ui.thumbs, look, null, enabled, actions.look)
-        Column(Modifier.padding(horizontal = 16.dp)) { Settings(p, look, ui.strength, enabled, actions) }
-    }
-}
-
-@Composable
-private fun Settings(p: ColorParams, look: Look, strength: Float, enabled: Boolean, actions: EditorActions) {
-    Column {
-        Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Button(actions.auto, enabled = enabled) { Text(stringResource(R.string.auto)) }
-            FilterChip(p.isNeutral && look == Look.NONE, { actions.change(ColorParams()); actions.look(Look.NONE) }, { Text(stringResource(R.string.reset)) }, enabled = enabled)
+    Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
+            Adjustment.entries.forEach { a ->
+                val value = a.of(p)
+                Column(
+                    Modifier.clip(RoundedCornerShape(10.dp)).background(if (a == now) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                        .selectable(a == now, enabled, Role.Tab) { now = a }.padding(12.dp, 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("%+d".format((value * 100).toInt()).replace("+0", "0"), color = if (value != 0f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(a.label), color = if (a == now) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
-        if (look != Look.NONE) StrengthRow(strength, enabled = enabled, onChange = actions.strength)
-        Setting(R.string.exposure, p.exposure, enabled) { actions.change(p.copy(exposure = it)) }
-        Setting(R.string.contrast, p.contrast, enabled) { actions.change(p.copy(contrast = it)) }
-        Setting(R.string.highlights, p.highlights, enabled) { actions.change(p.copy(highlights = it)) }
-        Setting(R.string.shadows, p.shadows, enabled) { actions.change(p.copy(shadows = it)) }
-        Setting(R.string.saturation, p.saturation, enabled) { actions.change(p.copy(saturation = it)) }
-        Setting(R.string.warmth, p.warmth, enabled) { actions.change(p.copy(warmth = it)) }
-    }
-}
-
-@Composable
-private fun Setting(@StringRes label: Int, value: Float, enabled: Boolean, onChange: (Float) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(label), Modifier.width(104.dp), style = MaterialTheme.typography.bodyMedium)
         // Settle on exactly zero near the middle, which is hard to hit with a finger.
-        Slider(value, { onChange(if (it in -0.04f..0.04f) 0f else it) }, Modifier.weight(1f), enabled, valueRange = -1f..1f)
-        Text("%+d".format((value * 100).toInt()).replace("+0", "0"), Modifier.width(44.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
+        Slider(now.of(p), { v -> actions.change(now.set(p, if (v in -0.04f..0.04f) 0f else v)) }, Modifier.padding(horizontal = 20.dp), enabled, valueRange = -1f..1f)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.SpaceBetween) {
+            TextButton({ actions.change(ColorParams()); actions.look(Look.NONE) }, enabled = enabled && !(p.isNeutral && ui.look == Look.NONE)) { Text(stringResource(R.string.reset)) }
+            TextButton(actions.auto, enabled = enabled) { Text(stringResource(R.string.auto_adjust)) }
+        }
     }
 }
 
 @Composable
 private fun BlurPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions) {
-    Column(Modifier.fillMaxSize().padding(20.dp, 14.dp), Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().padding(20.dp, 10.dp), Arrangement.spacedBy(4.dp)) {
         val p = ui.portrait
         if (p == null) {
             Text(stringResource(R.string.blur_why), color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(actions.startBlur, Modifier.fillMaxWidth(), enabled = enabled) { Text(stringResource(if (ui.working) R.string.blurring else R.string.blur_start)) }
             return@Column
         }
-        Text(stringResource(R.string.blur_focus), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.blur_focus), Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            TextButton({ actions.blur(null) }, enabled = enabled) { Text(stringResource(R.string.blur_off)) }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             APERTURES.forEach { f -> FilterChip(f == p.aperture, { actions.blur(p.copy(aperture = f)) }, { Text("f/$f") }, enabled = enabled) }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             Bokeh.entries.forEach { b -> FilterChip(b == p.bokeh, { actions.blur(p.copy(bokeh = b)) }, { Text(stringResource(b.label)) }, enabled = enabled) }
         }
-        TextButton({ actions.blur(null) }, enabled = enabled) { Text(stringResource(R.string.blur_off)) }
     }
 }
 
 @Composable
 private fun SharpenPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions) {
-    Column(Modifier.fillMaxSize().padding(20.dp), Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().padding(20.dp, 12.dp), Arrangement.spacedBy(6.dp)) {
         if (ui.progress != null) {
             Text(stringResource(R.string.sharpening, (ui.progress * 100).toInt()))
             LinearProgressIndicator({ ui.progress }, Modifier.fillMaxWidth())

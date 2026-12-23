@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,10 +39,10 @@ import androidx.compose.ui.unit.sp
 import com.trunks.cameraai.imaging.ColorCube
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.cropTo
+import kotlin.math.roundToInt
 import org.opencv.core.Mat
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
-import kotlin.math.roundToInt
 
 /** Every look on a small picture of what is being photographed or edited. Keeps its colour tables, so later calls are quick. */
 class LookThumbs {
@@ -67,9 +68,9 @@ class LookThumbs {
     private companion object { const val SIDE = 120.0 }
 }
 
-/** @param suggested gets a small star */
+/** @param suggested gets a small star; @param strength is written on the chosen look, which opens it when tapped again */
 @Composable
-fun LookStrip(thumbs: Map<Look, Bitmap>, selected: Look, suggested: Look?, enabled: Boolean = true, onPick: (Look) -> Unit) {
+fun LookStrip(thumbs: Map<Look, Bitmap>, selected: Look, suggested: Look?, enabled: Boolean = true, strength: Float? = null, onPick: (Look) -> Unit) {
     val state = rememberLazyListState()
     LaunchedEffect(selected) { state.animateScrollToItem((selected.ordinal - 2).coerceAtLeast(0)) }
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -89,6 +90,10 @@ fun LookStrip(thumbs: Map<Look, Bitmap>, selected: Look, suggested: Look?, enabl
                             .then(if (on) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
                     ) {
                         thumbs[look]?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        if (on && look != Look.NONE && strength != null) Text(
+                            "${(strength * 100).roundToInt()}%", Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Shade).padding(vertical = 1.dp),
+                            MaterialTheme.colorScheme.primary, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                        )
                         if (look == suggested && !on) Text("✦", Modifier.align(Alignment.TopEnd).padding(4.dp), MaterialTheme.colorScheme.primary, fontSize = 13.sp)
                     }
                     Text(

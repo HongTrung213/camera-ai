@@ -12,6 +12,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.trunks.cameraai.imaging.Bokeh
 import com.trunks.cameraai.imaging.Burst
+import com.trunks.cameraai.imaging.ColorGuide
 import com.trunks.cameraai.imaging.Corner
 import com.trunks.cameraai.imaging.DocumentScanner
 import com.trunks.cameraai.imaging.HdrMerger
@@ -22,12 +23,17 @@ import com.trunks.cameraai.imaging.Portrait
 import com.trunks.cameraai.imaging.PortraitSettings
 import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.ScanStyle
+import com.trunks.cameraai.imaging.SceneKind
 import com.trunks.cameraai.imaging.Sharpness
+import com.trunks.cameraai.imaging.ShotPlan
 import com.trunks.cameraai.imaging.SkillId
 import com.trunks.cameraai.imaging.shrink
+import com.trunks.cameraai.imaging.straighten
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -46,7 +52,8 @@ sealed interface Screen {
 }
 
 enum class CameraMode {
-    AI, PHOTO, PORTRAIT, NIGHT, HDR, ACTION, LONG, MANUAL, DOCUMENT, CARD;
+    // In the order of the dial, with the most used ones around the middle.
+    CARD, DOCUMENT, MANUAL, AI, PHOTO, PORTRAIT, NIGHT, HDR, ACTION, LONG;
 
     val isScan get() = this == DOCUMENT || this == CARD
     /** Whether the strip of looks is on the main screen. */
@@ -68,6 +75,8 @@ data class Settings(
     val aiAuto: Boolean = true,
     /** Long exposures draw moving lights as lines instead of smoothing movement. */
     val trails: Boolean = false,
+    /** In the AI mode: take the photo by itself once the angle is right. */
+    val aiShutter: Boolean = false,
 )
 
 /** [turns] is in clockwise quarter turns. A card has its two sides printed together on one sheet. */
@@ -145,7 +154,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             putBoolean("frame", next.frame); putString("frameName", next.frameName)
             putString("shape", next.shape.name); putString("look", next.look.name)
             putBoolean("stamp", next.stamp); putBoolean("raw", next.raw); putFloat("aperture", next.aperture); putString("bokeh", next.bokeh.name)
-            putFloat("strength", next.strength); putBoolean("aiAuto", next.aiAuto); putBoolean("proHistogram", next.proHistogram); putBoolean("trails", next.trails)
+            putFloat("strength", next.strength); putBoolean("aiAuto", next.aiAuto); putBoolean("proHistogram", next.proHistogram); putBoolean("trails", next.trails); putBoolean("aiShutter", next.aiShutter)
         }
     }
 
@@ -159,7 +168,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             Look.entries.find { it.name == store.getString("look", null) } ?: d.look,
             store.getBoolean("stamp", d.stamp), store.getBoolean("raw", d.raw), store.getFloat("aperture", d.aperture),
             Bokeh.entries.find { it.name == store.getString("bokeh", null) } ?: d.bokeh,
-            store.getFloat("strength", d.strength), store.getBoolean("proHistogram", d.proHistogram), store.getBoolean("aiAuto", d.aiAuto), store.getBoolean("trails", d.trails),
+            store.getFloat("strength", d.strength), store.getBoolean("proHistogram", d.proHistogram), store.getBoolean("aiAuto", d.aiAuto), store.getBoolean("trails", d.trails), store.getBoolean("aiShutter", d.aiShutter),
         )
     }
 
@@ -197,32 +206,37 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val first = if (finish.isPlain) keep(file, photo) else save(photo, "")
             file.delete()
             _lastShot.value = first
-            if (!_settings.value.autoSharpen) return@background
-            val small = shrink(photo, Media.PREVIEW_SIDE)
-            val found = engine.detect(small)
-            val blurred = Sharpness.blurredObjects(small, found).firstOrNull()?.box
-            val everything = found.isEmpty() && Sharpness.measure(small) < Sharpness.BLURRY
-            small.release()
-            if (blurred == null && !everything) return@background
-
-            fun report(progress: Float?) = _lastShot.update { if (it?.uri == first.uri) it.copy(progress = progress) else it }
-            report(0f)
-            try {
-                val sharp = engine.sharpen(photo, blurred) { report(it) }
-                val second = save(sharp, SHARP)
-                sharp.release()
-                _lastShot.update { if (it?.uri == first.uri) second else it }
-                message.value = Message(R.string.sharpened_saved)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "sharpen", e)
-                message.value = Message(R.string.sharpen_failed)
-            } finally {
-                report(null)
-            }
+            sharpenBlurred(photo, first) { save(it, SHARP) }
         } finally {
             photo.release()
+        }
+    }
+
+    /** Saves a sharpened copy next to [first] when something in the photo is blurred. */
+    private suspend fun sharpenBlurred(photo: Mat, first: LastShot, save: (Mat) -> LastShot) {
+        if (!_settings.value.autoSharpen) return
+        val small = shrink(photo, Media.PREVIEW_SIDE)
+        val found = engine.detect(small)
+        val blurred = Sharpness.blurredObjects(small, found).firstOrNull()?.box
+        val everything = found.isEmpty() && Sharpness.measure(small) < Sharpness.BLURRY
+        small.release()
+        if (blurred == null && !everything) return
+
+        fun report(progress: Float?) = _lastShot.update { if (it?.uri == first.uri) it.copy(progress = progress) else it }
+        report(0f)
+        try {
+            val sharp = engine.sharpen(photo, blurred) { report(it) }
+            val second = save(sharp)
+            sharp.release()
+            _lastShot.update { if (it?.uri == first.uri) second else it }
+            message.value = Message(R.string.sharpened_saved)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "sharpen", e)
+            message.value = Message(R.string.sharpen_failed)
+        } finally {
+            report(null)
         }
     }
 
@@ -262,6 +276,53 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         } finally {
             task.value = null
             photo.release()
+        }
+    }
+
+    /**
+     * The assistant's photo. The photos are joined when there are several, then put level and coloured after what is
+     * really in the picture, which shows more than the preview did. The untouched photo is kept as well.
+     *
+     * @param tilt how far the camera was turned clockwise, or null when it should stay as it is
+     */
+    fun aiTaken(plan: ShotPlan, files: List<File>, tilt: Float?, finish: Finish) = background(R.string.save_failed) {
+        task.value = Message(R.string.ai_working)
+        val exif = ExifInterface(files.first())
+        val first = media.load(files.first())
+        var picture = first
+        try {
+            _lastShot.value = keep(files.first(), first, ORIGINAL)
+            if (files.size > 1) try {
+                picture = if (plan == ShotPlan.HDR) joinHdr(files) else joinNight(files)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "join photos", e) // one photo is enough to go on with
+            }
+            val done = ArrayList<String>()
+            fun note(text: Int, vararg args: Any) { done += getApplication<Application>().getString(text, *args) }
+            if (picture !== first) note(if (plan == ShotPlan.HDR) R.string.ai_did_hdr else R.string.ai_did_night, files.size)
+            if (tilt != null && abs(tilt) in LEAST_TILT..MOST_TILT) {
+                val level = straighten(picture, tilt)
+                if (picture !== first) picture.release()
+                picture = level
+                note(R.string.ai_did_level, abs(tilt).roundToInt().coerceAtLeast(1))
+            }
+            val small = shrink(picture, Media.PREVIEW_SIDE)
+            val advice = ColorGuide.advise(small, engine.detect(small), if (plan == ShotPlan.NIGHT) SceneKind.NIGHT else null)
+            small.release()
+            advice.tips.take(2).forEach { note(it.label) }
+            val coloured = finish.copy(look = advice.look, strength = ColorGuide.STRENGTH, first = advice.first)
+            val shot = save(picture, coloured, exif, "")
+            _lastShot.value = shot
+            message.value = if (done.isEmpty()) Message(R.string.ai_did_look) else Message(R.string.ai_did, done.joinToString(", "))
+            task.value = null
+            if (picture === first || files.size == 1) sharpenBlurred(picture, shot) { save(it, coloured, exif, SHARP) }
+        } finally {
+            task.value = null
+            if (picture !== first) picture.release()
+            first.release()
+            files.forEach { it.delete() }
         }
     }
 
@@ -408,5 +469,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         const val LONG = "_phoi"
         /** How many photos of a burst are kept. */
         const val KEEP = 3
+        /** Tilts in degrees that are put right. Less is not visible, and more is probably meant. */
+        const val LEAST_TILT = .6f
+        const val MOST_TILT = 8f
     }
 }

@@ -2,23 +2,32 @@ package com.trunks.cameraai
 
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -34,7 +43,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,11 +55,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -66,6 +78,7 @@ import com.trunks.cameraai.imaging.Hint
 import com.trunks.cameraai.imaging.Lesson
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Quad
+import com.trunks.cameraai.imaging.ShotPlan
 import com.trunks.cameraai.imaging.SkillId
 import com.trunks.cameraai.imaging.ZoomScale
 import kotlin.math.abs
@@ -118,6 +131,9 @@ data class CameraUi(
     /** How well the picture follows the skill's angle. */
     val lesson: Lesson? = null,
     val suggestedSkill: SkillId? = null,
+    val suggestedAngle: Int = 0,
+    /** How the assistant is going to take the photo. */
+    val plan: ShotPlan = ShotPlan.ONE,
     val task: String? = null,
     val message: String? = null,
 )
@@ -126,18 +142,24 @@ class CameraActions(
     val shoot: () -> Unit = {}, val mode: (CameraMode) -> Unit = {}, val flip: () -> Unit = {}, val flash: () -> Unit = {},
     val timer: () -> Unit = {}, val settings: (Settings) -> Unit = {}, val pick: () -> Unit = {}, val openLast: () -> Unit = {},
     val openPages: () -> Unit = {}, val focal: (Int) -> Unit = {}, val zoom: (Float, Boolean) -> Unit = { _, _ -> }, val manual: (Manual) -> Unit = {},
-    val takeColor: (ColorAdvice?) -> Unit = {}, val skill: (SkillId, Int) -> Unit = { _, _ -> }, val endSkill: () -> Unit = {},
+    val takeColor: (ColorAdvice?) -> Unit = {}, val skill: (SkillId, Int) -> Unit = { _, _ -> }, val endSkill: () -> Unit = {}, val resetEv: () -> Unit = {},
 )
 
 enum class Dial(@param:StringRes val label: Int) { SHUTTER(R.string.dial_shutter), ISO(R.string.dial_iso), EV(R.string.dial_ev), FOCUS(R.string.dial_focus), BALANCE(R.string.dial_balance), LOOK(R.string.dial_look) }
 
 internal val Shade = Color(0xB30B0B0C)
 
+private val TOP = 52.dp
+private val PANEL = 98.dp
+private val DIAL = 150.dp
+
 @Composable
 fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null, startFn: Boolean = false, startZoom: Boolean = false, preview: @Composable BoxScope.() -> Unit) {
     var picked by remember { mutableStateOf(startDial) }
     var more by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(startFn) }
+    var shapes by remember { mutableStateOf(false) }
+    var modes by remember { mutableStateOf(false) }
     /** Whether the viewfinder shows its readings, or only the picture. */
     var info by remember { mutableStateOf(true) }
     /** The tip stays for a while after an angle is chosen, then only until the picture is right. */
@@ -149,79 +171,174 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
     var strengthOpen by remember { mutableStateOf(false) }
     val pro = ui.mode == CameraMode.MANUAL
     val dial = picked?.takeIf { it != Dial.EV || ui.manual.program != Program.MANUAL } ?: ui.manual.program.dial
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        if (pro) ProTopBar(ui, actions, menu, { menu = !menu }) { picked = it; menu = false } else TopTiles(ui, actions, menu, { skills = true }) { menu = !menu }
-        // The controls get their room first; on a short screen the preview shrinks instead of the shutter button.
-        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
-            Box(Modifier.aspectRatio(3 / 4f).clip(RoundedCornerShape(4.dp)).background(Color.Black)) {
-                preview()
-                ui.peaks?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                if (info) Guides(ui)
-                Column(Modifier.align(Alignment.TopCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) { 
-                    Notices(ui, hints = info && !pro)
-                    if (info && ui.lesson != null && ui.settings.coach && ui.burst == 0 && ui.hint != Hint.GOOD) CheckRow(ui.lesson)
-                }
-                Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Column(Modifier.padding(10.dp, 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-                        if (menu) MenuPanel(ui, actions, info, { info = !info }) { menu = false; more = true }
-                        else {
-                            if (pro && dial == Dial.LOOK) LookPanel(ui, actions)
-                            else if (pro && info && ui.manual.program == Program.MANUAL && ui.meter != null) ExposureMeter(ui.meter)
-                            if ((ui.mode.hasLooks || ui.skill != null) && strengthOpen && ui.settings.look != Look.NONE) {
-                                StrengthRow(ui.settings.strength, Modifier.fillMaxWidth().background(Shade, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp)) { actions.settings(ui.settings.copy(strength = it)) }
-                            }
-                            if (!zooming && ui.skill != null && info && (fresh || ui.hint != Hint.GOOD)) SkillTip(ui.skill.way)
-                            if (!zooming && ui.mode == CameraMode.LONG) TrailsSwitch(ui.settings, actions.settings)
-                            if (!zooming && ui.mode == CameraMode.AI) ui.suggestedSkill?.let { SkillOffer(it) { actions.skill(it, 0) } }
-                            if (!zooming && ui.mode == CameraMode.AI) ui.focal?.let { FocalTip(it, actions.focal) }
-                            if (!ui.mode.isScan && ui.zoom != null && ui.mm > 0) ZoomBar(ui.zoom, ui.mm, zooming, { zooming = it }, actions.zoom)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val insets = WindowInsets.safeDrawing.asPaddingValues()
+        val top = insets.calculateTopPadding() + TOP
+        val screen = maxHeight / maxWidth
+        val ratio = ui.settings.shape.on(screen)
+        // Long shapes take the whole width and reach below the controls, which then turn to glass.
+        val glass = !ui.mode.isScan && ratio > 1.7f && maxWidth * ratio <= maxHeight + 1.dp
+        val free = maxHeight - top - insets.calculateBottomPadding() - PANEL - DIAL
+        // Size of the whole 3:4 picture. Of a long shape the sides hang over the edge of the screen, as they will be cut off.
+        val tall = if (glass) maxWidth * ratio else minOf(free, maxWidth * 4 / 3)
+        val shown = minOf(maxWidth, tall * 3 / 4)
+        val y = if (!glass || top + tall <= maxHeight) top else maxHeight - tall
+        Box(Modifier.align(Alignment.TopCenter).offset(y = y).requiredSize(tall * 3 / 4, tall).clip(if (glass) RectangleShape else RoundedCornerShape(4.dp)).background(Color.Black)) {
+            preview()
+            ui.peaks?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            if (info || glass) Guides(if (info) ui else CameraUi(settings = ui.settings.copy(grid = false)), ratio)
+            Blink(ui.busy)
+        }
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.background(if (glass) Shade else Color.Transparent).padding(top = insets.calculateTopPadding())) {
+                if (pro) ProTopBar(ui, actions, menu, { menu = !menu; shapes = false }) { picked = it; menu = false }
+                else TopTiles(ui, actions, menu, shapes, { shapes = !shapes; menu = false }) { menu = !menu; shapes = false }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
+                Box(if (glass) Modifier.fillMaxSize() else Modifier.size(shown, tall)) {
+                    // A tap beside an open panel closes it.
+                    if (menu || shapes) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { menu = false; shapes = false } })
+                    Column(Modifier.align(Alignment.TopCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (shapes) ShapePanel(ui, screen) { actions.settings(ui.settings.copy(shape = it)); shapes = false } else {
+                            Notices(ui, hints = info && !pro)
+                            if (info && ui.lesson != null && ui.settings.coach && ui.burst == 0 && ui.hint != Hint.GOOD) CheckRow(ui.lesson)
                         }
                     }
-                    if (info && !ui.mode.isScan) ViewfinderLine(ui)
+                    Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.padding(10.dp, 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+                            if (menu) MenuPanel(ui, actions, info, { info = !info }, { shapes = true; menu = false }) { menu = false; more = true }
+                            else {
+                                Status(ui)
+                                if (pro && dial == Dial.LOOK) LookPanel(ui, actions)
+                                else if (pro && info && ui.manual.program == Program.MANUAL && ui.meter != null) ExposureMeter(ui.meter)
+                                if ((ui.mode.hasLooks || ui.skill != null) && strengthOpen && ui.settings.look != Look.NONE) {
+                                    StrengthRow(ui.settings.strength, Modifier.fillMaxWidth().background(Shade, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp)) { actions.settings(ui.settings.copy(strength = it)) }
+                                }
+                                if (!zooming) {
+                                    if (ui.skill != null && info && (fresh || ui.hint != Hint.GOOD)) SkillTip(ui.skill.way)
+                                    if (ui.mode == CameraMode.LONG) TrailsSwitch(ui.settings, actions.settings)
+                                    if (ui.mode == CameraMode.AI) ui.focal?.let { FocalTip(it, actions.focal) }
+                                    if (!pro && !ui.mode.isScan && ui.focusSpot == null && abs(ui.quickEv) > .05f) EvReset(ui.quickEv, actions.resetEv)
+                                }
+                                if (!ui.mode.isScan && ui.zoom != null && ui.mm > 0) ZoomBar(ui.zoom, ui.mm, zooming, { zooming = it }, actions.zoom)
+                            }
+                        }
+                        if (info && pro) ViewfinderLine(ui)
+                    }
+                    if (ui.countdown > 0) Text("${ui.countdown}", Modifier.align(Alignment.Center), Color.White, fontSize = 96.sp, fontWeight = FontWeight.Light)
                 }
-                if (ui.countdown > 0) Text("${ui.countdown}", Modifier.align(Alignment.Center), Color.White, fontSize = 96.sp, fontWeight = FontWeight.Light)
             }
-        }
-        // The same height in every mode, so that nothing jumps when the dial is turned.
-        Box(Modifier.fillMaxWidth().height(98.dp), Alignment.Center) {
-            if (ui.skill != null) SkillPanel(ui.skill, ui, actions) { strengthOpen = !strengthOpen } else when (ui.mode) {
-                CameraMode.AI -> AiPanel(ui, actions)
-                CameraMode.PHOTO, CameraMode.NIGHT, CameraMode.HDR, CameraMode.ACTION, CameraMode.LONG -> LookStrip(ui.thumbs, ui.settings.look, ui.suggested) {
-                    // A second tap on the chosen look opens its strength.
-                    if (it == ui.settings.look) strengthOpen = !strengthOpen else actions.settings(ui.settings.copy(look = it))
+            Column(Modifier.background(if (glass) Brush.verticalGradient(listOf(Color(0x590B0B0C), Color(0xD90B0B0C))) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))).padding(bottom = insets.calculateBottomPadding())) {
+                // The same height in every mode, so that nothing jumps when the dial is turned.
+                Box(Modifier.fillMaxWidth().height(PANEL), Alignment.Center) {
+                    if (ui.skill != null) SkillPanel(ui.skill, ui, actions) { strengthOpen = !strengthOpen } else when (ui.mode) {
+                        CameraMode.AI -> AiPanel(ui, actions)
+                        CameraMode.PHOTO, CameraMode.NIGHT, CameraMode.HDR, CameraMode.ACTION, CameraMode.LONG -> LookStrip(ui.thumbs, ui.settings.look, ui.suggested, strength = ui.settings.strength) {
+                            // A second tap on the chosen look opens its strength.
+                            if (it == ui.settings.look) strengthOpen = !strengthOpen else actions.settings(ui.settings.copy(look = it))
+                        }
+                        CameraMode.PORTRAIT -> PortraitRow(ui.settings, actions.settings)
+                        CameraMode.MANUAL -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            DialRow(ui, dial) { picked = it; menu = false }
+                            CommandWheel(dial, ui, actions)
+                        }
+                        CameraMode.DOCUMENT -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(stringResource(R.string.auto_scan))
+                            Switch(ui.settings.autoScan, { actions.settings(ui.settings.copy(autoScan = it)) })
+                        }
+                        CameraMode.CARD -> Text(stringResource(if (ui.cardSide == 0) R.string.card_front else R.string.card_back), color = MaterialTheme.colorScheme.primary)
+                    }
                 }
-                CameraMode.PORTRAIT -> PortraitRow(ui.settings, actions.settings)
-                CameraMode.MANUAL -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    DialRow(ui, dial) { picked = it; menu = false }
-                    CommandWheel(dial, ui, actions)
+                ModeDial(ui.mode, actions.mode, glass = glass, onAll = { modes = true }) {
+                    Box(Modifier.size(58.dp, 56.dp), Alignment.Center) {
+                        if (ui.mode.isScan) { if (ui.pageCount > 0) PagesKey(ui.pageCount, actions.openPages) }
+                        else if (ui.lastShot != null) LastShotButton(ui.lastShot, actions.openLast)
+                        else IconButton(actions.pick, Modifier.size(56.dp)) { Icon(painterResource(R.drawable.ic_photos), stringResource(R.string.open_photo), Modifier.size(28.dp)) }
+                    }
+                    if (pro) BodyKey("AEL", stringResource(R.string.key_lock), ui.manual.locked, ui.manual.program != Program.MANUAL) { actions.manual(ui.manual.copy(locked = !ui.manual.locked)) }
+                    else if (ui.mode.isScan) Spacer(Modifier.size(58.dp))
+                    else IconKey(R.drawable.ic_skill, stringResource(R.string.skills), ui.skill != null) { skills = true }
+                    ShutterButton(ui.busy, actions.shoot)
+                    if (pro) BodyKey(if (ui.manual.focus == null) "AF" else "MF", stringResource(if (ui.manual.focus == null) R.string.key_af else R.string.key_mf), ui.manual.focus != null, ui.abilities.focus) {
+                        actions.manual(ui.manual.copy(focus = if (ui.manual.focus == null) 0f else null))
+                        picked = if (ui.manual.focus == null) Dial.FOCUS else null
+                        menu = false
+                    } else IconKey(R.drawable.ic_modes, stringResource(R.string.modes), false) { modes = true }
+                    Box(Modifier.size(58.dp, 56.dp), Alignment.Center) {
+                        IconButton(actions.flip, Modifier.size(56.dp)) { Icon(painterResource(R.drawable.ic_flip), stringResource(R.string.switch_camera), Modifier.size(28.dp)) }
+                    }
                 }
-                CameraMode.DOCUMENT -> TextButton({ actions.settings(ui.settings.copy(autoScan = !ui.settings.autoScan)) }) {
-                    Text(stringResource(if (ui.settings.autoScan) R.string.auto_scan_on else R.string.auto_scan_off), color = pick(ui.settings.autoScan))
-                }
-                CameraMode.CARD -> Text(stringResource(if (ui.cardSide == 0) R.string.card_front else R.string.card_back), color = MaterialTheme.colorScheme.primary)
-            }
-        }
-        ModeDial(ui.mode, actions.mode) {
-            Box(Modifier.size(58.dp, 56.dp), Alignment.Center) {
-                if (ui.mode.isScan) { if (ui.pageCount > 0) TextButton(actions.openPages, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.pages_so_far, ui.pageCount), maxLines = 1) } }
-                else if (ui.lastShot != null) LastShotButton(ui.lastShot, actions.openLast)
-                else IconButton(actions.pick, Modifier.size(56.dp)) { Icon(painterResource(R.drawable.ic_photos), stringResource(R.string.open_photo), Modifier.size(28.dp)) }
-            }
-            if (pro) BodyKey("AEL", stringResource(R.string.key_lock), ui.manual.locked, ui.manual.program != Program.MANUAL) { actions.manual(ui.manual.copy(locked = !ui.manual.locked)) }
-            ShutterButton(ui.busy || ui.countdown > 0, actions.shoot)
-            if (pro) BodyKey(if (ui.manual.focus == null) "AF" else "MF", stringResource(if (ui.manual.focus == null) R.string.key_af else R.string.key_mf), ui.manual.focus != null, ui.abilities.focus) {
-                actions.manual(ui.manual.copy(focus = if (ui.manual.focus == null) 0f else null))
-                picked = if (ui.manual.focus == null) Dial.FOCUS else null
-                menu = false
-            }
-            Box(Modifier.size(58.dp, 56.dp), Alignment.Center) {
-                IconButton(actions.flip, Modifier.size(56.dp)) { Icon(painterResource(R.drawable.ic_flip), stringResource(R.string.switch_camera), Modifier.size(28.dp)) }
             }
         }
     }
     if (skills) SkillSheet(ui, { actions.skill(it, 0); skills = false }, { actions.endSkill(); skills = false }) { skills = false }
+    if (modes) ModeSheet(ui.mode, { actions.mode(it); modes = false }) { modes = false }
     if (more) MoreSheet(ui.settings, actions.settings) { more = false }
 }
+
+/** The picture goes dark for an instant when a photo is taken. */
+@Composable
+private fun BoxScope.Blink(busy: Boolean) {
+    val dark = remember { Animatable(0f) }
+    LaunchedEffect(busy) { if (busy) { dark.snapTo(.7f); dark.animateTo(0f, tween(220)) } }
+    if (dark.value > 0) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = dark.value)))
+}
+
+@Composable
+private fun EvReset(ev: Float, onReset: () -> Unit) = Text(
+    stringResource(R.string.ev_reset, evLabel(ev)), Modifier.clip(CircleShape).background(Shade).clickable(role = Role.Button, onClick = onReset).padding(16.dp, 9.dp),
+    MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+)
+
+@Composable
+private fun PagesKey(count: Int, onClick: () -> Unit) = Column(
+    Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primary).clickable(role = Role.Button, onClick = onClick), Arrangement.Center, Alignment.CenterHorizontally,
+) {
+    Text("$count", color = MaterialTheme.colorScheme.onPrimary, fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.pages), color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp, lineHeight = 15.sp)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModeSheet(mode: CameraMode, onPick: (CameraMode) -> Unit, onClose: () -> Unit) =
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { ModeList(mode, onPick) }
+
+/** In the order people look for them, which is not that of the dial. */
+private val MODE_LIST = listOf(CameraMode.AI, CameraMode.PHOTO, CameraMode.PORTRAIT, CameraMode.NIGHT, CameraMode.HDR, CameraMode.ACTION, CameraMode.LONG, CameraMode.MANUAL, CameraMode.DOCUMENT, CameraMode.CARD)
+
+@Composable
+fun ModeList(mode: CameraMode, onPick: (CameraMode) -> Unit) = Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 24.dp), Arrangement.spacedBy(8.dp)) {
+    Text(stringResource(R.string.modes_title), Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.titleLarge)
+    MODE_LIST.chunked(2).forEach { pair ->
+        Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
+            pair.forEach { m ->
+                val on = m == mode
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                        .selectable(on, role = Role.RadioButton) { onPick(m) }.padding(14.dp, 11.dp),
+                    Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(stringResource(m.label), color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(m.about), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.sp)
+                }
+            }
+        }
+    }
+}
+
+private val CameraMode.about: Int
+    @StringRes get() = when (this) {
+        CameraMode.AI -> R.string.about_ai
+        CameraMode.PHOTO -> R.string.about_photo
+        CameraMode.PORTRAIT -> R.string.about_portrait
+        CameraMode.NIGHT -> R.string.about_night
+        CameraMode.HDR -> R.string.about_hdr
+        CameraMode.ACTION -> R.string.about_action
+        CameraMode.LONG -> R.string.about_long
+        CameraMode.MANUAL -> R.string.about_manual
+        CameraMode.DOCUMENT -> R.string.about_document
+        CameraMode.CARD -> R.string.about_card
+    }
 
 internal val CameraMode.label: Int
     @StringRes get() = when (this) {
@@ -315,25 +432,34 @@ private fun LastShotButton(shot: LastShot?, onClick: () -> Unit) {
 }
 
 @Composable
+private fun Chip(text: String, back: Color, front: Color, modifier: Modifier = Modifier) = Text(
+    text, modifier.background(back, RoundedCornerShape(20.dp)).padding(16.dp, 8.dp), front, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, fontSize = 15.sp, lineHeight = 19.sp,
+)
+
+/** How to hold the camera. */
+@Composable
 private fun Notices(ui: CameraUi, hints: Boolean) {
     val good = ui.burst == 0 && if (ui.mode.isScan) ui.page != null else ui.hint == Hint.GOOD
+    // Praise is short; after that the green marks say enough and the picture stays free.
+    var praise by remember(ui.hint) { mutableStateOf(true) }
+    LaunchedEffect(ui.hint) { if (ui.hint == Hint.GOOD) { delay(2500); praise = false } }
     val hint = when {
         ui.burst > 0 -> stringResource(if (ui.mode == CameraMode.ACTION) R.string.action_running else R.string.night_hold, ui.burst, ui.burstOf)
         ui.mode.isScan -> stringResource(if (ui.page == null) R.string.hint_find_page else if (ui.mode == CameraMode.DOCUMENT && ui.settings.autoScan) R.string.hint_hold_page else R.string.hint_page_found)
-        !hints || !ui.settings.coach || ui.hint == null -> null
-        good && ui.skill != null -> stringResource(R.string.skill_good)
+        !hints || !ui.settings.coach || ui.hint == null || good && !praise -> null
+        good && ui.lesson != null -> stringResource(R.string.skill_good)
         else -> stringResource(ui.hint.label)
     }
-    @Composable
-    fun Chip(text: String, back: Color, front: Color) = Text(
-        text, Modifier.padding(bottom = 6.dp).background(back, CircleShape).padding(16.dp, 8.dp), front, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, fontSize = 15.sp,
-    )
-    if (hint != null) Chip(hint, if (good) Confirm else Shade, if (good) Color.Black else Color.White)
+    if (hint != null) Chip(hint, if (good) Confirm else Shade, if (good) Color.Black else Color.White, Modifier.padding(bottom = 6.dp))
     if (ui.focusSpot != null && ui.quickEv == 0f && !ui.mode.isScan) Chip(stringResource(R.string.slide_ev), Shade, Color.White)
-    ui.message?.let { Chip(it, Color(0xE60B0B0C), Color.White) }
-    ui.task?.let { Chip(it, Shade, Color.White) }
-    ui.lastShot?.progress?.let { Chip(stringResource(R.string.sharpening, (it * 100).toInt()), Shade, Color.White) }
-    if (!canPreviewLooks && !ui.mode.isScan && (ui.settings.look != Look.NONE || ui.mode == CameraMode.AI && (ui.settings.aiAuto || ui.taken != null))) Chip(stringResource(R.string.look_later), Shade, Color.White)
+}
+
+/** What the app is doing or has done, one thing at a time and low in the picture, away from faces. */
+@Composable
+private fun Status(ui: CameraUi) {
+    val later = !canPreviewLooks && !ui.mode.isScan && (ui.settings.look != Look.NONE || ui.mode == CameraMode.AI && (ui.settings.aiAuto || ui.taken != null))
+    val text = ui.message ?: ui.task ?: ui.lastShot?.progress?.let { stringResource(R.string.sharpening, (it * 100).toInt()) } ?: if (later) stringResource(R.string.look_later) else return
+    Chip(text, Color(0xE60B0B0C), Color.White)
 }
 
 private val Hint.label: Int
@@ -361,7 +487,7 @@ private val Hint.label: Int
     }
 
 @Composable
-private fun Guides(ui: CameraUi) {
+private fun Guides(ui: CameraUi, ratio: Float) {
     val accent = MaterialTheme.colorScheme.primary
     Canvas(Modifier.fillMaxSize()) {
         if (ui.mode.isScan) {
@@ -372,8 +498,8 @@ private fun Guides(ui: CameraUi) {
             return@Canvas
         }
         // What the chosen shape leaves out. The preview is always 4:3, upright.
-        val kept = minOf(size.width, size.height / ui.settings.shape.ratio)
-        val keptHeight = minOf(size.height, size.width * ui.settings.shape.ratio)
+        val kept = minOf(size.width, size.height / ratio)
+        val keptHeight = minOf(size.height, size.width * ratio)
         val inside = androidx.compose.ui.geometry.Rect(Offset((size.width - kept) / 2, (size.height - keptHeight) / 2), Size(kept, keptHeight))
         if (inside.width < size.width - 1) for (x in listOf(0f, inside.right)) drawRect(Shade, Offset(x, 0f), Size(inside.left, size.height))
         if (inside.height < size.height - 1) for (y in listOf(0f, inside.bottom)) drawRect(Shade, Offset(0f, y), Size(size.width, inside.top))
@@ -388,7 +514,7 @@ private fun Guides(ui: CameraUi) {
         ui.histogram?.let { bars ->
             val w = 92.dp.toPx()
             val h = 44.dp.toPx()
-            val at = Offset(10.dp.toPx(), 10.dp.toPx())
+            val at = inside.topLeft + Offset(10.dp.toPx(), 10.dp.toPx())
             drawRoundRect(Shade, at, Size(w, h), androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()))
             bars.forEachIndexed { i, v -> drawRect(Color.White, Offset(at.x + w * i / bars.size, at.y + h * (1 - v)), Size(w / bars.size, h * v)) }
         }

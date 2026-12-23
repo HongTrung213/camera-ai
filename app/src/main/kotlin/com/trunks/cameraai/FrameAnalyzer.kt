@@ -20,9 +20,12 @@ import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.Scene
 import com.trunks.cameraai.imaging.SceneKind
+import com.trunks.cameraai.imaging.ShotPlan
+import com.trunks.cameraai.imaging.ShotPlanner
 import com.trunks.cameraai.imaging.SkillCoach
 import com.trunks.cameraai.imaging.SkillId
 import com.trunks.cameraai.imaging.Steady
+import com.trunks.cameraai.imaging.cropTo
 import com.trunks.cameraai.imaging.meanLuma
 import kotlin.math.abs
 import org.opencv.android.Utils
@@ -31,8 +34,9 @@ import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.imgproc.Imgproc
 
-/** What the coach sees, with boxes in the frame as shown on screen. [skill] is the one that suits the picture. [target] is a point: a box without size. */
-class Sight(val advice: Advice, val subject: Box?, val target: Box?, val luma: Double, val color: ColorAdvice, val lesson: Lesson?, val skill: SkillId?)
+/** What the coach sees, with boxes in the frame as shown on screen. [skill] and its [angle] are what
+ * suits the picture. [target] is a point: a box without size. */
+class Sight(val advice: Advice, val subject: Box?, val target: Box?, val luma: Double, val color: ColorAdvice, val lesson: Lesson?, val skill: SkillId?, val angle: Int, val plan: ShotPlan)
 
 data class Assists(val histogram: Boolean = false, val peaks: Boolean = false)
 class AssistFrame(val histogram: FloatArray?, val peaks: Bitmap?)
@@ -44,6 +48,8 @@ class FrameAnalyzer(
     private val mode: () -> CameraMode,
     private val mirrored: () -> Boolean,
     private val goal: () -> Goal?,
+    /** Shape of the photo, long side over short side. */
+    private val ratio: () -> Float,
     private val onAdvice: (Sight) -> Unit,
     private val onPage: (Quad?) -> Unit,
     private val assists: () -> Assists,
@@ -58,6 +64,9 @@ class FrameAnalyzer(
     private val kind = Steady(SceneKind.OTHER, 3)
     private var color: ColorAdvice? = null
     private var colorAt = 0L
+    private val skill = Steady<SkillId?>(null, 5)
+    private val angle = Steady(0, 4)
+    private val plan = Steady(ShotPlan.ONE, 5)
 
     override fun analyze(image: ImageProxy) = image.use {
         val upright = it.toUprightRgb()
@@ -83,23 +92,34 @@ class FrameAnalyzer(
     }
 
     private fun advise(portrait: Mat) {
+        // Only what will be in the photo counts.
+        val shown = cropTo(portrait, ratio())
+        val w = shown.cols() / portrait.cols().toFloat()
+        val h = shown.rows() / portrait.rows().toFloat()
         // The screen stays in portrait; turn the frame so the network sees the scene the right way up.
         val turns = motion.quarterTurns
-        val scene = portrait.turned(turns)
+        val scene = shown.turned(turns)
+        shown.release()
+        fun onScreen(box: Box) = box.turnedBack(turns).let { Box((1 - w) / 2 + it.left * w, (1 - h) / 2 + it.top * h, (1 - w) / 2 + it.right * w, (1 - h) / 2 + it.bottom * h) }
+        val aspect = scene.cols() / scene.rows().toFloat()
         val found = engine.detect(scene)
         val luma = meanLuma(scene)
         val seen = Scene(found, motion.roll, luma, motion.shake, motion.pitch.takeIf { !mirrored() })
         val advice = CompositionCoach.advise(seen)
-        val sideways = turns % 2 == 1
-        val lesson = goal()?.let { SkillCoach.teach(it, seen, sideways) }?.let { Lesson(it.checks, it.subject?.turnedBack(turns), it.frame?.turnedBack(turns)) }
         val color = color(scene, found)
+        val fitting = skill.next(SkillCoach.suggest(color.kind, found, aspect))
+        val best = fitting?.let { id -> angle.next(SkillCoach.bestAngle(id, id.skill.angles.map { it.goal }, found, seen.pitchDegrees)).coerceAtMost(id.skill.angles.lastIndex) } ?: 0
+        // The assistant teaches the angle it found; otherwise the user has chosen one.
+        val wanted = if (mode() == CameraMode.AI) fitting?.skill?.angles?.get(best)?.goal else goal()
+        val lesson = wanted?.let { SkillCoach.teach(it, seen, aspect) }?.let { Lesson(it.checks, it.subject?.let(::onScreen), it.frame?.let(::onScreen)) }
+        val shots = plan.next(ShotPlanner.plan(scene, color.kind))
         scene.release()
         val box = advice.subject?.box
         // The guide to aim for, as a spot at the subject's own height.
         val target = if (box != null && (advice.hint == Hint.PAN_LEFT || advice.hint == Hint.PAN_RIGHT)) {
-            advice.targetX?.let { Box(it, box.centerY, it, box.centerY).turnedBack(turns) }
+            advice.targetX?.let { onScreen(Box(it, box.centerY, it, box.centerY)) }
         } else null
-        onAdvice(Sight(advice, box?.turnedBack(turns), target, luma, color, lesson, SkillCoach.suggest(color.kind, found, sideways)))
+        onAdvice(Sight(advice, box?.let(::onScreen), target, luma, color, lesson, fitting, best, shots))
     }
 
     /** Colour changes slowly, so it is worked out a few times a second and moves there gently. */

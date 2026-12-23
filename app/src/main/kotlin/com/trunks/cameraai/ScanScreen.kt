@@ -9,23 +9,17 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.ui.platform.LocalContext
-import com.trunks.cameraai.imaging.IdCard
-import org.opencv.core.Core
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +29,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -42,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,25 +55,30 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.trunks.cameraai.imaging.Corner
 import com.trunks.cameraai.imaging.DocumentScanner
+import com.trunks.cameraai.imaging.IdCard
 import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.ScanStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.opencv.core.Core
 import org.opencv.core.Mat
 
 data class ScanUi(
@@ -246,12 +251,13 @@ fun ScanContent(ui: ScanUi, actions: ScanActions, picture: @Composable () -> Uni
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
             ScanStyle.entries.forEach { s -> FilterChip(s == ui.style, { actions.style(s) }, { Text(stringResource(s.label)) }, enabled = idle) }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-            TextButton(actions.adjust, enabled = idle) { Text(stringResource(R.string.scan_corners)) }
-            TextButton(actions.rotate, enabled = idle) { Text(stringResource(R.string.rotate_page)) }
-            TextButton(actions.read, enabled = idle) { Text(stringResource(if (ui.reading) R.string.reading_text else R.string.read_text)) }
-            TextButton({ marking = true }, enabled = idle) { Text(stringResource(R.string.mark) + if (ui.mark.isNotBlank()) " ✓" else "") }
-            TextButton(actions.photos, enabled = idle) { Text(stringResource(R.string.add_from_photos)) }
+        Row(Modifier.fillMaxWidth().padding(8.dp, 4.dp)) {
+            val each = Modifier.weight(1f)
+            Tool(R.drawable.ic_corners, R.string.scan_corners, idle, each, actions.adjust)
+            Tool(R.drawable.ic_rotate, R.string.rotate_page, idle, each, actions.rotate)
+            Tool(R.drawable.ic_text, if (ui.reading) R.string.reading_text else R.string.read_text, idle, each, actions.read)
+            Tool(R.drawable.ic_mark, R.string.mark, idle, each, { marking = true }, on = ui.mark.isNotBlank())
+            Tool(R.drawable.ic_photos, R.string.add_from_photos, idle, each, actions.photos)
         }
         Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 16.dp), Arrangement.spacedBy(8.dp)) {
             val tight = PaddingValues(horizontal = 6.dp)
@@ -262,6 +268,16 @@ fun ScanContent(ui: ScanUi, actions: ScanActions, picture: @Composable () -> Uni
     }
     if (marking) MarkDialog(ui.mark, { actions.mark(it); marking = false }) { marking = false }
     ui.text?.let { TextDialog(it, actions) }
+}
+
+@Composable
+private fun Tool(@DrawableRes icon: Int, @StringRes name: Int, enabled: Boolean, modifier: Modifier, onClick: () -> Unit, on: Boolean = false) = Column(
+    modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled, role = Role.Button, onClick = onClick).padding(vertical = 10.dp),
+    Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally,
+) {
+    val tone = if (!enabled) MaterialTheme.colorScheme.outline else if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    Icon(painterResource(icon), null, tint = tone)
+    Text(stringResource(name), color = tone, style = MaterialTheme.typography.bodySmall, maxLines = 1)
 }
 
 @Composable

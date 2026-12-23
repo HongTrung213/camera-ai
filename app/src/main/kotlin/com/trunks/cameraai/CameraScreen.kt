@@ -52,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -64,6 +65,7 @@ import com.trunks.cameraai.imaging.ColorAdvice
 import com.trunks.cameraai.imaging.ColorCube
 import com.trunks.cameraai.imaging.ColorGuide
 import com.trunks.cameraai.imaging.ColorParams
+import com.trunks.cameraai.imaging.CompositionCoach
 import com.trunks.cameraai.imaging.ExposureScale
 import com.trunks.cameraai.imaging.FocalAdvice
 import com.trunks.cameraai.imaging.FocalCoach
@@ -71,7 +73,7 @@ import com.trunks.cameraai.imaging.Hint
 import com.trunks.cameraai.imaging.HintStabilizer
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Optics
-import com.trunks.cameraai.imaging.SkillId
+import com.trunks.cameraai.imaging.ShotPlan
 import com.trunks.cameraai.imaging.Steady
 import com.trunks.cameraai.imaging.SteadyTrigger
 import com.trunks.cameraai.imaging.ZoomScale
@@ -81,6 +83,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -129,6 +132,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     val settings by model.settings.collectAsStateWithLifecycle()
     val lastShot by model.lastShot.collectAsStateWithLifecycle()
     val pages by model.pages.collectAsStateWithLifecycle()
+    val screen = LocalWindowInfo.current.containerSize.let { if (it.width > 0) it.height / it.width.toFloat() else Shape.FULL.ratio }
     val message by model.message.collectAsStateWithLifecycle()
     val active by model.skill.collectAsStateWithLifecycle()
 
@@ -140,6 +144,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     /** Number of the photo being taken in a burst, or 0. */
     var burst by remember { mutableIntStateOf(0) }
+    var burstOf by remember { mutableIntStateOf(0) }
+    var waiting by remember { mutableStateOf<Job?>(null) }
     var manual by remember { mutableStateOf(Manual()) }
     /** Counts how often the camera was opened, because its settings start afresh each time. */
     var opened by remember { mutableIntStateOf(0) }
@@ -212,14 +218,21 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             3 -> Surface.ROTATION_90
             else -> Surface.ROTATION_0
         }
-        val finish = Finish(settings.shape, grade.look, settings.frame, settings.stamp, settings.frameName, mm.takeIf { it > 0 && !front }?.roundToInt(), grade.strength, grade.first)
+        val finish = Finish(settings.shape.on(screen), grade.look, settings.frame, settings.stamp, settings.frameName, mm.takeIf { it > 0 && !front }?.roundToInt(), grade.strength, grade.first)
         val files = ArrayList<File>()
+        val assisted = shotMode == CameraMode.AI && settings.aiAuto
+        val plan = if (assisted) live.plan else ShotPlan.ONE
+        val shots = when (plan) { ShotPlan.NIGHT -> 5; ShotPlan.HDR -> HDR_STEPS.size; ShotPlan.ONE -> shotMode.shots }
+        val hdr = shotMode == CameraMode.HDR || plan == ShotPlan.HDR
+        burstOf = shots
+        // Pointing far up or down, the phone can not tell which way is level. The front camera sees the tilt mirrored.
+        val tilt = motion.roll?.takeIf { abs(motion.pitch ?: 90f) < 50 }?.let(CompositionCoach::tiltFromLevel)?.let { if (front) -it else it }
         val raw = if (shotMode == CameraMode.MANUAL && settings.raw && rawAble == true) model.newShotFile(".dng") else null
         try {
-            if (shotMode.isBurst) {
-                for (i in 1..shotMode.shots) {
+            if (shots > 1) {
+                for (i in 1..shots) {
                     burst = i
-                    if (shotMode == CameraMode.HDR && i > 1) controller.expose(quickEv + HDR_STEPS[i - 1])
+                    if (hdr && i > 1) controller.expose(quickEv + HDR_STEPS[i - 1])
                     val file = model.newShotFile()
                     try {
                         controller.take(file, null)
@@ -238,13 +251,14 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             throw e
         } finally {
             burst = 0
-            if (shotMode == CameraMode.HDR) controller.apply(settled)
+            if (hdr) controller.apply(settled)
         }
         when (shotMode) {
             CameraMode.NIGHT, CameraMode.HDR, CameraMode.ACTION, CameraMode.LONG -> model.burstTaken(shotMode, files, finish)
             CameraMode.PORTRAIT -> model.portraitTaken(files[0], finish, settings.aperture, settings.bokeh)
-            // The assistant chose these colours, so the untouched photo is kept as well.
-            CameraMode.AI -> model.photoTaken(files[0], null, finish, keepOriginal = grade != Grade())
+            CameraMode.AI -> if (assisted) model.aiTaken(plan, files, tilt, finish)
+            // The assistant proposed these colours, so the untouched photo is kept as well.
+            else model.photoTaken(files[0], null, finish, keepOriginal = grade != Grade())
             CameraMode.PHOTO, CameraMode.MANUAL -> model.photoTaken(files[0], raw, finish)
             CameraMode.DOCUMENT, CameraMode.CARD -> {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -272,8 +286,10 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     val shootNow by rememberUpdatedState(::shoot)
 
     fun press() {
-        if (countdown > 0 || busy) return
-        if (timer == 0) shoot() else scope.launch {
+        if (busy) return
+        // A second press calls the countdown off.
+        if (countdown > 0) { waiting?.cancel(); countdown = 0; return }
+        if (timer == 0) shoot() else waiting = scope.launch {
             for (s in timer downTo 1) { countdown = s; delay(1000) }
             countdown = 0
             shootNow()
@@ -282,6 +298,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     val pressNow by rememberUpdatedState(::press)
     LaunchedEffect(Unit) { model.shutterKey.collect { pressNow() } }
     val manualNow by rememberUpdatedState(manual)
+    val screenNow by rememberUpdatedState(screen)
     val settingsNow by rememberUpdatedState(settings)
     val stops = remember(lenses, front) { if (front) emptyList() else Optics.stops(lenses) }
     val zoomScale = remember(lenses, front) { if (front) null else ZoomScale.of(lenses) }
@@ -305,11 +322,10 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     LaunchedEffect(front, cameraId, kind) {
         val stabilizer = HintStabilizer(Hint.GOOD, 3)
         val focalSteady = Steady<FocalAdvice?>(null, 5)
-        val skillSteady = Steady<SkillId?>(null, 5)
         val trigger = SteadyTrigger()
         val main = ContextCompat.getMainExecutor(context)
         val analyzer = FrameAnalyzer(
-            model.engine, motion, { model.mode.value }, { front }, { model.skill.value?.way?.goal },
+            model.engine, motion, { model.mode.value }, { front }, { model.skill.value?.way?.goal }, { settingsNow.shape.on(screenNow) },
             onAdvice = { sight ->
                 val seen = sight.advice.hint
                 val dark = model.mode.value.let { it == CameraMode.NIGHT || it == CameraMode.LONG }
@@ -320,7 +336,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
                     val focal = focalSteady.next(FocalCoach.suggest(sight.advice.subject, sight.color.kind, mmNow, stopsNow))
                     live = live.copy(
                         hint = hint, subject = if (sight.lesson != null) sight.lesson.subject else sight.subject, target = sight.target.takeIf { sight.lesson == null }, tilt = sight.advice.tiltDegrees, suggested = sight.color.look, page = null,
-                        color = sight.color, focal = focal, lesson = sight.lesson, suggestedSkill = skillSteady.next(sight.skill),
+                        color = sight.color, focal = focal, lesson = sight.lesson, suggestedSkill = sight.skill, suggestedAngle = sight.angle, plan = sight.plan,
                     )
                 }
             },
@@ -361,6 +377,9 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     }
     LaunchedEffect(flash, canFlash, opened) { controller.capture?.flashMode = if (flash && canFlash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF }
     LaunchedEffect(live.hint) { if (settings.coach && live.hint == Hint.GOOD && live.subject != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    // Fires once each time the angle becomes right and stays so for a moment.
+    val ready = mode == CameraMode.AI && settings.aiShutter && live.hint == Hint.GOOD && live.lesson != null
+    LaunchedEffect(ready) { if (ready) { delay(900); if (countdown == 0) shootNow() } }
     LaunchedEffect(message) { if (message != null) { delay(3500); model.message.value = null } }
     LaunchedEffect(focusSpot, quickEv, manual.ev) { if (focusSpot != null) { delay(3000); focusSpot = null } }
 
@@ -372,7 +391,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             mode = mode, settings = settings, flash = flash, timer = timer, countdown = countdown, busy = busy, lastShot = lastShot,
             pageCount = pages.size, cardSide = pages.count { it.card } % 2,
             stops = stops, zoom = zoomScale, mm = mm, manual = manual, abilities = abilities, reading = reading,
-            rawAble = rawAble, burst = burst, burstOf = mode.shots, skill = active, task = task?.let { stringResource(it.text, *it.args) },
+            rawAble = rawAble, burst = burst, burstOf = burstOf, skill = active, task = task?.let { stringResource(it.text, *it.args) },
             thumbs = thumbs, taken = taken, meter = meter, focusSpot = focusSpot, quickEv = if (mode == CameraMode.MANUAL) manual.ev * abilities.evStep else quickEv, message = message?.let { stringResource(it.text, *it.args) },
         ),
         CameraActions(
@@ -390,6 +409,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             manual = { manual = it },
             takeColor = { taken = it },
             skill = model::useSkill,
+            resetEv = { quickEv = 0f },
             endSkill = { model.stopSkill(); quickEv = 0f },
         ),
     ) {
@@ -421,7 +441,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     }
 }
 
-/** Photos for one press of the shutter. */
+/** Photos for one press of the shutter. The assistant decides for itself. */
 private val CameraMode.shots
     get() = when (this) { CameraMode.NIGHT -> 8; CameraMode.HDR -> HDR_STEPS.size; CameraMode.ACTION -> 10; CameraMode.LONG -> 16; else -> 1 }
 

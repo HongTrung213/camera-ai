@@ -1,8 +1,8 @@
 package com.trunks.cameraai.imaging
 
-import org.opencv.core.Mat
 import kotlin.math.abs
 import kotlin.math.sqrt
+import org.opencv.core.Mat
 
 /** Kinds of pictures the app can teach. */
 enum class SkillId { PORTRAIT, FULL_BODY, GROUP, KIDS, PET, FOOD, PRODUCT, PLANT, LANDSCAPE, SUNSET, BUILDING, STREET, NIGHT_CITY, WATER }
@@ -33,10 +33,10 @@ object SkillCoach {
     private val TABLE = 39..55
     private val PETS = 14..23
 
-    /** @param sideways the phone is held across, which makes the picture wide */
-    fun teach(goal: Goal, scene: Scene, sideways: Boolean): Lesson {
+    /** @param aspect width of the picture over its height */
+    fun teach(goal: Goal, scene: Scene, aspect: Float = .75f): Lesson {
         val subject = find(scene.detections, goal.wanted)
-        val frame = goal.frame?.let { place(it, subject, sideways) }
+        val frame = goal.frame?.let { place(it, subject, aspect) }
         val checks = ArrayList<Check>()
         scene.rollDegrees?.let(CompositionCoach::tiltFromLevel)?.let {
             checks += Check(CheckKind.LEVEL, abs(it) < 2f, if (it > 0) Hint.ROTATE_COUNTERCLOCKWISE else Hint.ROTATE_CLOCKWISE)
@@ -59,11 +59,11 @@ object SkillCoach {
         return Lesson(checks, subject, frame)
     }
 
-    private fun place(frame: Box, subject: Box?, sideways: Boolean): Box {
+    private fun place(frame: Box, subject: Box?, aspect: Float): Box {
         // The same shape takes less of the width in a wide picture.
-        val half = frame.width / 2 * if (sideways) 9 / 16f else 1f
+        val half = (frame.width / 2 * .75f / aspect).coerceAtMost(.49f)
         val mirrored = subject != null && abs(1 - frame.centerX - subject.centerX) < abs(frame.centerX - subject.centerX)
-        val x = if (mirrored) 1 - frame.centerX else frame.centerX
+        val x = (if (mirrored) 1 - frame.centerX else frame.centerX).coerceIn(half, 1 - half)
         return Box(x - half, frame.top, x + half, frame.bottom)
     }
 
@@ -86,12 +86,32 @@ object SkillCoach {
         return people.filter { it.area > main * .3f }
     }
 
-    /** @param sideways as in [teach]; boxes are relative, so the shape of a person depends on it */
-    fun suggest(kind: SceneKind, found: List<Detection>, sideways: Boolean): SkillId? = when (kind) {
+    private val FLAT = setOf(53) // pizza
+    private val HIGH = setOf(39, 40, 41, 48, 52, 55) // bottle, glasses, sandwich, hot dog, cake
+
+    /**
+     * Number of the angle to teach when the user has not picked one: the one the phone is held for already, or what
+     * suits the thing in the picture, or the nearest.
+     */
+    fun bestAngle(id: SkillId, goals: List<Goal>, found: List<Detection>, pitch: Float?): Int {
+        if (pitch == null) return 0
+        fun away(goal: Goal) = goal.pitch?.let { maxOf(it.start - pitch, pitch - it.endInclusive, 0f) } ?: 0f
+        val fitting = goals.indexOfFirst { away(it) == 0f }
+        if (fitting >= 0) return fitting
+        if (id == SkillId.FOOD) {
+            val main = found.filter { it.classId in TABLE }.maxByOrNull { it.box.area * it.score }?.classId
+            if (main in FLAT) return goals.indices.minBy { goals[it].pitch!!.start }
+            if (main in HIGH) return goals.indices.maxBy { goals[it].pitch!!.start }
+        }
+        return goals.indices.minBy { away(goals[it]) }
+    }
+
+    /** @param aspect as in [teach]; boxes are relative, so the shape of a person depends on it */
+    fun suggest(kind: SceneKind, found: List<Detection>, aspect: Float = .75f): SkillId? = when (kind) {
         SceneKind.PERSON -> {
             val people = crowd(found).orEmpty()
             val body = people.maxByOrNull { it.area }
-            val shape = body?.let { it.height / it.width * if (sideways) 3 / 4f else 4 / 3f } ?: 0f
+            val shape = body?.let { it.height / it.width / aspect } ?: 0f
             if (people.size > 1) SkillId.GROUP else if (shape > 2.3f) SkillId.FULL_BODY else SkillId.PORTRAIT
         }
         SceneKind.FOOD -> SkillId.FOOD

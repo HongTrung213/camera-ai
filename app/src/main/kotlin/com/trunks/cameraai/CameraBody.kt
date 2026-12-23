@@ -1,5 +1,6 @@
 package com.trunks.cameraai
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -10,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +21,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,14 +39,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -65,10 +75,12 @@ private const val DIAL_STEP = 11f
 
 /**
  * The bottom of the camera: a mode dial whose rim turns behind the shutter button. The name under the mark is chosen;
- * tap another name or turn the dial.
+ * tap another name or turn the dial. Tapping the chosen name lists all of them.
+ *
+ * @param glass lets the picture behind show through
  */
 @Composable
-fun ModeDial(mode: CameraMode, onMode: (CameraMode) -> Unit, modifier: Modifier = Modifier, controls: @Composable () -> Unit) {
+fun ModeDial(mode: CameraMode, onMode: (CameraMode) -> Unit, modifier: Modifier = Modifier, glass: Boolean = false, onAll: () -> Unit = {}, controls: @Composable () -> Unit) {
     val modes = CameraMode.entries
     val turn = remember { Animatable(mode.ordinal.toFloat()) }
     val scope = rememberCoroutineScope()
@@ -94,7 +106,7 @@ fun ModeDial(mode: CameraMode, onMode: (CameraMode) -> Unit, modifier: Modifier 
         Canvas(Modifier.fillMaxSize()) {
             val top = 10.dp.toPx()
             val middle = Offset(size.width / 2, top + radius)
-            drawCircle(Brush.verticalGradient(listOf(Color(0xFF34363A), Color(0xFF1B1C1E), Color(0xFF0B0B0C)), top, size.height), radius, middle)
+            drawCircle(Brush.verticalGradient(listOf(Color(0xFF34363A), Color(0xFF1B1C1E), Color(0xFF0B0B0C)).map { if (glass) it.copy(alpha = .55f) else it }, top, size.height), radius, middle)
             // The milled edge turns with the names.
             val reach = Math.toDegrees(size.width / 2.0 / radius).toFloat() + 2
             val fine = DIAL_STEP / 12
@@ -119,7 +131,7 @@ fun ModeDial(mode: CameraMode, onMode: (CameraMode) -> Unit, modifier: Modifier 
                     translationY = radius * (1 - cos(r)).toFloat()
                     rotationZ = a
                     alpha = 1 - (abs(a) / 45).coerceAtMost(.7f)
-                }.clip(RoundedCornerShape(8.dp)).selectable(on, role = Role.Tab) { onMode(m) }.padding(8.dp, 8.dp),
+                }.clip(RoundedCornerShape(8.dp)).selectable(on, role = Role.Tab) { if (on) onAll() else onMode(m) }.padding(8.dp, 8.dp),
                 color = if (on) accent else MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1,
             )
         }
@@ -152,61 +164,88 @@ fun BodyKey(name: String, about: String, on: Boolean, enabled: Boolean, onClick:
 
 /** One field of the camera's display: a small name above its value. Tapping it changes the value. */
 @Composable
-fun Tile(name: String, value: String, lit: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) = Column(
+fun Tile(name: String, value: String, lit: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, dim: Boolean = false, onClick: () -> Unit) = Column(
     modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled, role = Role.Button, onClick = onClick).padding(2.dp, 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     Text(name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Text(
-        value, color = if (!enabled) MaterialTheme.colorScheme.outline else if (lit) MaterialTheme.colorScheme.primary else Color.White,
+        value, color = if (!enabled) MaterialTheme.colorScheme.outline else if (lit) MaterialTheme.colorScheme.primary else if (dim) MaterialTheme.colorScheme.onSurfaceVariant else Color.White,
         fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1,
     )
 }
 
 /** The switches on the display at the top, for every mode except manual. */
 @Composable
-fun TopTiles(ui: CameraUi, actions: CameraActions, menu: Boolean, onSkills: () -> Unit, onMenu: () -> Unit) {
+fun TopTiles(ui: CameraUi, actions: CameraActions, menu: Boolean, shapes: Boolean, onShapes: () -> Unit, onMenu: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (!ui.mode.isScan) Tile(stringResource(R.string.skills), stringResource(if (ui.skill == null) R.string.skills_choose else R.string.on), ui.skill != null, Modifier.weight(1f), onClick = onSkills)
         FlashTile(ui, actions, Modifier.weight(1f))
         TimerTile(ui, actions, Modifier.weight(1f))
-        if (!ui.mode.isScan) ShapeTile(ui, actions, Modifier.weight(1f))
+        if (!ui.mode.isScan) ShapeTile(ui, shapes, Modifier.weight(1f), onShapes)
         MenuTile(menu, Modifier.weight(1f), onMenu)
     }
+}
+
+/** All shapes at once, each drawn as it will be. */
+@Composable
+fun ShapePanel(ui: CameraUi, screen: Float, onPick: (Shape) -> Unit) = Row(
+    Modifier.fillMaxWidth().background(Color(0xF0101113), RoundedCornerShape(12.dp)).horizontalScroll(rememberScrollState()).padding(6.dp),
+) {
+    Shape.entries.forEach { shape ->
+        val on = shape == ui.settings.shape
+        val tone = if (on) MaterialTheme.colorScheme.primary else Color.White
+        Column(Modifier.width(54.dp).clip(RoundedCornerShape(8.dp)).selectable(on, role = Role.RadioButton) { onPick(shape) }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(Modifier.size(34.dp)) {
+                val tall = size.height.coerceAtMost(size.width * .72f * shape.on(screen))
+                val box = Size(tall / shape.on(screen), tall)
+                drawRoundRect(tone, Offset((size.width - box.width) / 2, (size.height - box.height) / 2), box, CornerRadius(2.dp.toPx()), if (on) Fill else Stroke(1.5f.dp.toPx()))
+            }
+            Text(shape.label, Modifier.padding(top = 4.dp), tone, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+        }
+    }
+}
+
+/** A key with a picture for the bottom of the camera. */
+@Composable
+fun IconKey(@DrawableRes icon: Int, about: String, on: Boolean, onClick: () -> Unit) = Column(
+    Modifier.size(58.dp, 52.dp).clip(RoundedCornerShape(12.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else Color(0xCC26282B)).selectable(on, role = Role.Button, onClick = onClick),
+    Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+) {
+    val tone = if (on) MaterialTheme.colorScheme.primary else Color.White
+    Icon(painterResource(icon), null, Modifier.size(22.dp), tone)
+    Text(about, color = tone, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
 }
 
 @Composable
 private fun state(on: Boolean) = stringResource(if (on) R.string.on else R.string.off)
 
 @Composable
-private fun FlashTile(ui: CameraUi, actions: CameraActions, modifier: Modifier) = Tile(stringResource(R.string.fn_flash), state(ui.flash), ui.flash, modifier, onClick = actions.flash)
+private fun FlashTile(ui: CameraUi, actions: CameraActions, modifier: Modifier) = Tile(stringResource(R.string.fn_flash), state(ui.flash), ui.flash, modifier, dim = !ui.flash, onClick = actions.flash)
 
 @Composable
 private fun TimerTile(ui: CameraUi, actions: CameraActions, modifier: Modifier) =
-    Tile(stringResource(R.string.timer_off), if (ui.timer == 0) state(false) else stringResource(R.string.timer_on, ui.timer), ui.timer > 0, modifier, onClick = actions.timer)
+    Tile(stringResource(R.string.timer_off), if (ui.timer == 0) state(false) else stringResource(R.string.timer_on, ui.timer), ui.timer > 0, modifier, dim = ui.timer == 0, onClick = actions.timer)
 
 @Composable
-private fun ShapeTile(ui: CameraUi, actions: CameraActions, modifier: Modifier) {
-    val s = ui.settings
-    Tile(stringResource(R.string.fn_shape), s.shape.label, s.shape != Shape.FOUR_THREE, modifier) { actions.settings(s.copy(shape = Shape.entries[(s.shape.ordinal + 1) % Shape.entries.size])) }
-}
+private fun ShapeTile(ui: CameraUi, open: Boolean, modifier: Modifier, onClick: () -> Unit) = Tile(stringResource(R.string.fn_shape), ui.settings.shape.label, open || ui.settings.shape != Shape.FOUR_THREE, modifier, onClick = onClick)
 
 @Composable
 fun MenuTile(open: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) = Tile(stringResource(R.string.menu), stringResource(if (open) R.string.menu_close else R.string.fn_open), open, modifier, onClick = onClick)
 
 /** All switches at once, as on a camera's function menu. */
 @Composable
-fun MenuPanel(ui: CameraUi, actions: CameraActions, info: Boolean, onInfo: () -> Unit, onMore: () -> Unit) {
+fun MenuPanel(ui: CameraUi, actions: CameraActions, info: Boolean, onInfo: () -> Unit, onShapes: () -> Unit, onMore: () -> Unit) {
     val s = ui.settings
     @Composable
-    fun Switch(@StringRes name: Int, on: Boolean, modifier: Modifier, next: Settings) = Tile(stringResource(name), state(on), on, modifier) { actions.settings(next) }
+    fun Switch(@StringRes name: Int, on: Boolean, modifier: Modifier, next: Settings) = Tile(stringResource(name), state(on), on, modifier, dim = !on) { actions.settings(next) }
     Column(Modifier.fillMaxWidth().background(Color(0xF0101113), RoundedCornerShape(12.dp)).padding(6.dp)) {
         val pro = ui.mode == CameraMode.MANUAL
         val raw = pro && s.raw && ui.rawAble != false
-        Row {
+        // The other modes have these at the top already.
+        if (pro) Row {
             val each = Modifier.weight(1f)
             FlashTile(ui, actions, each)
             TimerTile(ui, actions, each)
-            ShapeTile(ui, actions, each)
+            ShapeTile(ui, false, each, onShapes)
             Tile(stringResource(R.string.fn_file), if (raw) "RAW+J" else "JPEG", raw, each, enabled = pro && ui.rawAble != false) { actions.settings(s.copy(raw = !s.raw)) }
         }
         Row {

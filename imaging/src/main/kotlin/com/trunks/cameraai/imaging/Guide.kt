@@ -1,12 +1,12 @@
 package com.trunks.cameraai.imaging
 
+import kotlin.math.abs
+import kotlin.math.log2
 import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
-import kotlin.math.abs
-import kotlin.math.log2
 
 /** What kind of picture is in front of the camera. */
 enum class SceneKind { PERSON, FOOD, PET, LEAVES, SKY, SUNSET, NIGHT, OTHER }
@@ -32,8 +32,9 @@ object ColorGuide {
     private val TABLEWARE = 39..45
     private val PETS = 14..23
 
-    fun advise(frame: Mat, found: List<Detection>): ColorAdvice {
-        val kind = kind(frame, found)
+    /** @param known the kind of picture when it is known already */
+    fun advise(frame: Mat, found: List<Detection>, known: SceneKind? = null): ColorAdvice {
+        val kind = known ?: kind(frame, found)
         val auto = ColorAdjuster.auto(frame)
         // A dark evening and a red sunset are meant to look like that, so correct them only a little.
         val first = when (kind) {
@@ -92,6 +93,27 @@ object ColorGuide {
             mix(from.exposure, to.exposure), mix(from.contrast, to.contrast), mix(from.highlights, to.highlights),
             mix(from.shadows, to.shadows), mix(from.saturation, to.saturation), mix(from.warmth, to.warmth),
         )
+    }
+}
+
+/** How the assistant takes the photo: a single one, or several joined into one. */
+enum class ShotPlan { ONE, NIGHT, HDR }
+
+object ShotPlanner {
+    fun plan(frame: Mat, kind: SceneKind): ShotPlan {
+        if (kind == SceneKind.NIGHT || meanLuma(frame) < 48) return ShotPlan.NIGHT
+        // Animals rarely wait for three photos.
+        if (kind == SceneKind.PET) return ShotPlan.ONE
+        val gray = Mat()
+        Imgproc.cvtColor(frame, gray, Imgproc.COLOR_RGB2GRAY)
+        fun share(low: Double, high: Double): Double {
+            val hit = Mat()
+            Core.inRange(gray, Scalar(low), Scalar(high), hit)
+            return (Core.countNonZero(hit) / hit.total().toDouble()).also { hit.release() }
+        }
+        val both = share(0.0, 28.0) > .12 && share(250.0, 255.0) > .04
+        gray.release()
+        return if (both) ShotPlan.HDR else ShotPlan.ONE
     }
 }
 

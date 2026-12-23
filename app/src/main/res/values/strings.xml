@@ -83,8 +83,6 @@
     <string name="timer_off">Hẹn giờ</string>
     <string name="timer_on">%1$d giây</string>
     <string name="frame">Khung</string>
-    <string name="auto_scan_on">Tự chụp khi giữ yên: bật</string>
-    <string name="auto_scan_off">Tự chụp khi giữ yên: tắt</string>
     <string name="card_front">Chụp mặt trước của thẻ</string>
     <string name="card_back">Lật thẻ, chụp mặt sau</string>
     <string name="hint_hold_page">Đã thấy trang giấy, giữ yên</string>
@@ -240,7 +238,6 @@
     <string name="long_trails">Vệt đèn</string>
 
     <string name="skills">Kỹ năng</string>
-    <string name="skills_choose">Chọn</string>
     <string name="skills_title">Bạn muốn chụp gì?</string>
     <string name="skills_about">Máy sẽ chọn sẵn chế độ, tiêu cự và màu, rồi chỉ bạn cách cầm máy.</string>
     <string name="skills_people">Người và thú cưng</string>
@@ -248,7 +245,6 @@
     <string name="skills_places">Cảnh</string>
     <string name="skills_suggested">Hợp với cảnh đang ngắm</string>
     <string name="skill_end">Tắt kỹ năng</string>
-    <string name="skill_offer">Thử kỹ năng %1$s</string>
     <string name="skill_good">Đúng góc rồi, chụp thôi</string>
     <string name="check_level">Thẳng</string>
     <string name="check_angle">Góc</string>
@@ -258,4 +254,31 @@
     <string name="hint_point_higher">Hạ máy thấp xuống, ngẩng lên thêm</string>
     <string name="hint_find_subject">Đưa chủ thể vào khung mẫu</string>
     <string name="zoom">Thu phóng</string>
+
+    <string name="ai_working">AI đang chỉnh ảnh…</string>
+    <string name="ai_did">AI đã chỉnh: %1$s</string>
+    <string name="ai_did_look">AI đã phủ màu hợp cảnh</string>
+    <string name="ai_did_hdr">ghép HDR %1$d ảnh</string>
+    <string name="ai_did_night">ghép %1$d ảnh đêm</string>
+    <string name="ai_did_level">thẳng lại %1$d°</string>
+    <string name="ai_shutter">Tự chụp</string>
+    <string name="plan_hdr">ghép HDR</string>
+    <string name="plan_night">ghép ảnh đêm</string>
+    <string name="ev_reset">Sáng %1$s ✕</string>
+    <string name="auto_scan">Tự chụp khi giữ yên</string>
+    <string name="pages">trang</string>
+    <string name="tab_adjust">Chỉnh</string>
+    <string name="auto_adjust">Tự động chỉnh</string>
+    <string name="modes">Chế độ</string>
+    <string name="modes_title">Chọn chế độ</string>
+    <string name="about_ai">Chỉ góc chụp, tự chỉnh màu</string>
+    <string name="about_photo">Chụp nhanh, chọn màu phim</string>
+    <string name="about_portrait">Xóa phông theo khẩu độ</string>
+    <string name="about_night">Ghép 8 ảnh cho sáng và ít nhiễu</string>
+    <string name="about_hdr">Giữ cả vùng sáng và vùng tối</string>
+    <string name="about_action">Chụp liền 10 tấm, giữ 3 tấm nét</string>
+    <string name="about_long">Nước mịn, vệt đèn xe</string>
+    <string name="about_manual">Tự đặt tốc độ, ISO, lấy nét, RAW</string>
+    <string name="about_document">Scan giấy tờ thành PDF</string>
+    <string name="about_card">Hai mặt thẻ trên một trang A4</string>
 </resources>

@@ -113,7 +113,7 @@ fun ZoomBar(scale: ZoomScale, mm: Float, open: Boolean, onOpen: (Boolean) -> Uni
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(scale.label(shown) + if (on) "×" else "", color = tone, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text("${shown.roundToInt()}mm", color = tone.copy(alpha = .8f), fontSize = 10.sp, lineHeight = 13.sp, maxLines = 1)
+                    Text("${shown.roundToInt()}mm", color = tone.copy(alpha = .8f), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
                 }
             }
         }

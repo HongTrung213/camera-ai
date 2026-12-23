@@ -349,4 +349,27 @@ class ImagingTest {
         val photos = listOf(5.0, 0.0, 2.0).map { s -> if (s == 0.0) sharp else Mat().also { Imgproc.GaussianBlur(sharp, it, Size(0.0, 0.0), s) } }
         detector().use { d -> assertEquals(listOf(1, 2, 0), Burst.rank(photos, photos.map(d::detect))) }
     }
+
+    @Test fun `a tilted photo becomes level`() {
+        val level = Mat().also { Imgproc.resize(sample("coffee"), it, Size(1200.0, 800.0)) }
+        // A camera turned clockwise sees the world turned the other way.
+        val seen = Mat()
+        Imgproc.warpAffine(level, seen, Imgproc.getRotationMatrix2D(Point(600.0, 400.0), 5.0, 1.0), level.size(), Imgproc.INTER_CUBIC, Core.BORDER_CONSTANT, Scalar(255.0, 0.0, 255.0))
+        val done = straighten(seen, 5f)
+        val x = (1200 - done.cols()) / 2; val y = (800 - done.rows()) / 2
+        assertEquals(1.5, done.cols() / done.rows().toDouble(), .01)
+        val wanted = level.submat(y, y + done.rows(), x, x + done.cols()).clone()
+        assertTrue(psnr(wanted, done, Box(0f, 0f, 1f, 1f)) > 28)
+    }
+
+    @Test fun `assistant joins photos only when the light asks for it`() {
+        val photo = sample("coffee")
+        assertEquals(ShotPlan.ONE, ShotPlanner.plan(photo, SceneKind.FOOD))
+        assertEquals(ShotPlan.NIGHT, ShotPlanner.plan(Mat().also { photo.convertTo(it, -1, .3) }, SceneKind.OTHER))
+        val window = photo.clone()
+        window.colRange(0, window.cols() / 3).setTo(Scalar(8.0, 8.0, 10.0))
+        window.colRange(window.cols() * 3 / 4, window.cols()).setTo(Scalar.all(255.0))
+        assertEquals(ShotPlan.HDR, ShotPlanner.plan(window, SceneKind.OTHER))
+        assertEquals(ShotPlan.ONE, ShotPlanner.plan(window, SceneKind.PET))
+    }
 }
