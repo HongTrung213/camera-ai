@@ -233,7 +233,7 @@ fun MenuTile(open: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) 
 
 /** All switches at once, as on a camera's function menu. */
 @Composable
-fun MenuPanel(ui: CameraUi, actions: CameraActions, info: Boolean, onInfo: () -> Unit, onShapes: () -> Unit, onMore: () -> Unit) {
+fun MenuPanel(ui: CameraUi, actions: CameraActions, info: Boolean, onInfo: () -> Unit, onShapes: () -> Unit, onFrame: () -> Unit, onMore: () -> Unit) {
     val s = ui.settings
     @Composable
     fun Switch(@StringRes name: Int, on: Boolean, modifier: Modifier, next: Settings) = Tile(stringResource(name), state(on), on, modifier, dim = !on) { actions.settings(next) }
@@ -257,7 +257,7 @@ fun MenuPanel(ui: CameraUi, actions: CameraActions, info: Boolean, onInfo: () ->
         }
         Row {
             val each = Modifier.weight(1f)
-            Switch(R.string.frame, s.frame, each, s.copy(frame = !s.frame))
+            Tile(stringResource(R.string.frame), state(s.frame), s.frame, each, dim = !s.frame, onClick = onFrame)
             Switch(R.string.fn_stamp, s.stamp, each, s.copy(stamp = !s.stamp))
             Tile(stringResource(R.string.fn_view), stringResource(if (info) R.string.fn_view_full else R.string.fn_view_clean), !info, each, onClick = onInfo)
             Tile(stringResource(R.string.fn_gallery), stringResource(R.string.fn_open), false, each, onClick = actions.pick)

@@ -13,9 +13,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -203,7 +203,7 @@ class ScreensTest {
         CameraContent(CameraUi(mode = CameraMode.CARD, page = page, cardSide = 1, pageCount = 1), CameraActions()) { Scene("receipt") }
     }
 
-    @Test fun more_settings() = show("more_settings") { MoreSettings(Settings(frameName = "Xiaomi 13")) {} }
+    @Test fun more_settings() = show("more_settings") { MoreSettings(Settings(), {}) {} }
 
     private fun drawOnChip(w: Int, h: Int, paint: android.graphics.Paint): Bitmap {
         val reader = android.media.ImageReader.newInstance(w, h, android.graphics.PixelFormat.RGBA_8888, 1)
@@ -232,11 +232,77 @@ class ScreensTest {
         assertTrue("differs by $difference", difference < 2)
     }
 
-    @Test fun photo_frame() {
-        val framed = PhotoFinisher.frame(sample("coffee"), "Xiaomi 13", "35mm  f/1.8  1/125s  ISO200", "23.12.2026  08:30")
+    private val facts = listOf(FramePart.FOCAL to "35mm", FramePart.APERTURE to "f/1.8", FramePart.SHUTTER to "1/125s", FramePart.ISO to "ISO200")
+
+    private fun keep(name: String, picture: Bitmap) {
         java.io.File("build/screens").mkdirs()
-        java.io.File("build/screens/frame.png").outputStream().use { framed.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        assertTrue(framed.height > sample("coffee").height)
+        java.io.File("build/screens/$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun photo_frame() {
+        val photo = sample("coffee")
+        for (style in FrameStyle.entries) {
+            val framed = PhotoFinisher.frame(photo, FrameDesign("Xiaomi 13", "Một sáng ở Đà Lạt", style = style), facts, "23.12.2026  08:30")
+            keep("frame_${style.name.lowercase()}", framed)
+            assertEquals(style != FrameStyle.ON_PHOTO, framed.height > photo.height)
+            assertEquals(style == FrameStyle.BORDER, framed.width > photo.width)
+        }
+        val tall = Bitmap.createBitmap(photo, 100, 0, 300, 400)
+        keep("frame_long", PhotoFinisher.frame(tall, FrameDesign("Xiaomi 13 của một người có tên rất dài", "Lời nhắn dài đến mức không thể nào nằm vừa trong khung ảnh này"), facts, "23.12.2026  08:30"))
+        keep("frame_few", PhotoFinisher.frame(tall, FrameDesign("Xiaomi 13", "", setOf(FramePart.FOCAL)), facts, "23.12.2026  08:30"))
+        keep("frame_words", PhotoFinisher.frame(tall, FrameDesign("Xiaomi 13", "Chỉ có chữ", emptySet()), facts, "23.12.2026  08:30"))
+    }
+
+    @Test fun frame_editor() {
+        var s = Settings(frame = true, design = FrameDesign("Xiaomi 13", "Một sáng ở Đà Lạt"))
+        show("frame_editor") { FrameEditor(s, 35) { s = it } }
+        rule.onNodeWithText("ISO").performClick()
+        assertTrue(FramePart.ISO !in s.design.parts)
+        rule.onNodeWithText("Đen").performClick()
+        assertEquals(FrameStyle.BLACK, s.design.style)
+    }
+
+    @Test fun manual_kelvin() {
+        var set = Manual(kelvin = 4300)
+        val able = able.copy(kelvins = com.trunks.cameraai.imaging.WhiteLight.STEPS, balances = WhiteBalance.entries)
+        show("manual_kelvin") { CameraContent(CameraUi(mode = CameraMode.MANUAL, stops = stops, zoom = zoom, mm = 23f, abilities = able, manual = set), CameraActions(manual = { set = it }), startDial = Dial.BALANCE) { Scene("coffee") } }
+        rule.onNodeWithText("4300K").assertIsDisplayed()
+        rule.onNodeWithText("Nắng").performClick()
+        assertEquals(Manual(balance = WhiteBalance.SUN), set)
+    }
+
+    /** Something like a hand-written name, on a pad that is 1 wide. */
+    private val ink = listOf(
+        (0..40).map { i -> val t = i / 40f; androidx.compose.ui.geometry.Offset(.2f + .5f * t, .3f + .09f * kotlin.math.sin(t * 22f) * (1.2f - t)) },
+        (0..12).map { i -> androidx.compose.ui.geometry.Offset(.16f + .06f * i / 12f, .42f - .3f * i / 12f) },
+        (0..12).map { i -> androidx.compose.ui.geometry.Offset(.15f + .6f * i / 12f, .44f - .04f * i / 12f) },
+    )
+
+    @Test fun sign_pad() {
+        var made: Signature? = null
+        show("sign_pad") { SignaturePad(ink, { made = it }) {} }
+        rule.onNodeWithText("Xóa nét").performClick()
+        rule.onNodeWithText("Xong").performClick()
+        assertEquals(null, made)
+        rule.onNodeWithContentDescription("Ô ký tên").performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(20f, 8f)) }; up() }
+        rule.onNodeWithText("Xong").performClick()
+        val sign = made!!
+        assertEquals(1f, sign.lines.flatten().maxOf { it.x }, .01f)
+        assertEquals(.4f, sign.height, .02f)
+        assertEquals(sign.lines[0].size, Signature.decode(sign.encode())!!.lines[0].size)
+    }
+
+    @Test fun scan_sign() {
+        var at by androidx.compose.runtime.mutableStateOf(Placed())
+        val sign = Signature.of(ink)!!
+        val paper = sample("receipt")
+        show("scan_sign") { ScanContent(ScanUi(0, 1, ScanStyle.COLOR, signing = at), ScanActions()) { SignaturePlacer(paper, sign, at) { at = it } } }
+        rule.onRoot().performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(-12f, -20f)) }; up() }
+        rule.waitForIdle()
+        assertTrue(at.x < .72f && at.y < .85f && at.size == .32f)
+        // A quarter turn moves the lower right corner to the lower left.
+        assertEquals(.15f, Placed().turned().x, 1e-4f)
+        assertEquals(.72f, Placed().turned().y, 1e-4f)
     }
 
     @Test @Config(sdk = [35], qualifiers = "vi-w360dp-h640dp-xhdpi", application = android.app.Application::class)

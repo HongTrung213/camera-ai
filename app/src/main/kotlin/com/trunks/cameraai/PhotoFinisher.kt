@@ -4,7 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.exifinterface.media.ExifInterface
 import com.trunks.cameraai.imaging.ColorParams
@@ -27,57 +29,69 @@ enum class Shape(val label: String, val ratio: Float) {
 }
 
 /** How a photo should look when it is saved. */
-data class Finish(val ratio: Float = Shape.FOUR_THREE.ratio, val look: Look = Look.NONE, val frame: Boolean = false, val stamp: Boolean = false, val name: String = "", val mm: Int? = null, val strength: Float = 1f, val first: ColorParams = ColorParams()) {
+data class Finish(val ratio: Float = Shape.FOUR_THREE.ratio, val look: Look = Look.NONE, val frame: FrameDesign? = null, val stamp: Boolean = false, val mm: Int? = null, val strength: Float = 1f, val first: ColorParams = ColorParams()) {
     /** True when the camera's own file can be kept untouched. */
-    val isPlain get() = ratio == Shape.FOUR_THREE.ratio && (look == Look.NONE || strength == 0f) && first.isNeutral && !frame && !stamp
+    val isPlain get() = ratio == Shape.FOUR_THREE.ratio && (look == Look.NONE || strength == 0f) && first.isNeutral && frame == null && !stamp
 }
 
 object PhotoFinisher {
-    /** Returns a new picture; [photo] is not changed. */
-    fun finish(photo: Mat, finish: Finish, exif: ExifInterface): Mat {
+    /** Cuts and colours. Returns a new picture; [photo] is not changed. */
+    fun style(photo: Mat, finish: Finish): Mat {
         val shaped = cropTo(photo, finish.ratio)
-        val styled = finish.look.apply(shaped, finish.strength, finish.first)
-        shaped.release()
-        if (!finish.frame && !finish.stamp) return styled
+        return finish.look.apply(shaped, finish.strength, finish.first).also { shaped.release() }
+    }
+
+    /** Puts the date and the frame on, in a new picture; [styled] is not changed. */
+    fun decorate(styled: Mat, finish: Finish, exif: ExifInterface): Mat {
         val bitmap = styled.toBitmap()
-        styled.release()
         if (finish.stamp) stamp(bitmap, SimpleDateFormat("yy MM dd", Locale.ROOT).format(Date()))
-        if (!finish.frame) return bitmap.toRgbMat().also { bitmap.recycle() }
-        val framed = frame(bitmap, finish.name, details(exif, finish.mm), date())
+        val design = finish.frame ?: return bitmap.toRgbMat().also { bitmap.recycle() }
+        val framed = frame(bitmap, design, details(exif, finish.mm))
         bitmap.recycle()
         return framed.toRgbMat().also { framed.recycle() }
     }
 
-    fun details(exif: ExifInterface, mm: Int?): String = listOfNotNull(
-        mm?.let { "${it}mm" },
-        exif.getAttributeDouble(ExifInterface.TAG_F_NUMBER, 0.0).takeIf { it > 0 }?.let { "f/%.1f".format(Locale.ROOT, it) },
-        exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0.0).takeIf { it > 0 }?.let { ExposureScale.label((it * ExposureScale.SECOND).toLong()).removeSuffix("s") + "s" },
-        exif.getAttributeInt(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, 0).takeIf { it > 0 }?.let { "ISO$it" },
-    ).joinToString("  ")
+    /** What the camera noted about the photo; anything it did not note is left out. */
+    fun details(exif: ExifInterface, mm: Int?): List<Pair<FramePart, String>> = listOfNotNull(
+        mm?.let { FramePart.FOCAL to "${it}mm" },
+        exif.getAttributeDouble(ExifInterface.TAG_F_NUMBER, 0.0).takeIf { it > 0 }?.let { FramePart.APERTURE to "f/%.1f".format(Locale.ROOT, it) },
+        exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0.0).takeIf { it > 0 }?.let { FramePart.SHUTTER to ExposureScale.label((it * ExposureScale.SECOND).toLong()).removeSuffix("s") + "s" },
+        exif.getAttributeInt(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, 0).takeIf { it > 0 }?.let { FramePart.ISO to "ISO$it" },
+    )
 
-    /** Adds a white strip below the photo with the name on the left and the settings on the right. */
-    fun frame(photo: Bitmap, name: String, details: String, date: String): Bitmap {
+    /** Signs the photo: the name and the owner's words on the left, the settings and the date on the right. */
+    fun frame(photo: Bitmap, design: FrameDesign, details: List<Pair<FramePart, String>>, date: String = date()): Bitmap {
         val unit = minOf(photo.width, photo.height) / 100f
         val strip = (unit * 13).roundToInt()
-        val out = Bitmap.createBitmap(photo.width, photo.height + strip, Bitmap.Config.ARGB_8888)
+        val side = if (design.style == FrameStyle.BORDER) (unit * 4).roundToInt() else 0
+        val onPhoto = design.style == FrameStyle.ON_PHOTO
+        val light = design.style == FrameStyle.WHITE || design.style == FrameStyle.BORDER
+        val out = Bitmap.createBitmap(photo.width + side * 2, photo.height + side + if (onPhoto) 0 else strip, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        canvas.drawColor(Color.WHITE)
-        canvas.drawBitmap(photo, 0f, 0f, null)
-        val margin = unit * 5
-        val top = photo.height.toFloat()
-        val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1A1C18.toInt(); textSize = unit * 3.3f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-        val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF7A7D74.toInt(); textSize = unit * 2.4f }
-        val room = photo.width - margin * 2
-        // Shrink the name rather than let it run into the settings on the other side.
-        val left = room - big.measureText(details) - unit * 6
-        val nameStyle = Paint(big).apply { val w = measureText(name); if (w > left && left > 0) textSize *= left / w }
-        canvas.drawText(name, margin, if (details.isEmpty()) top + unit * 7.6f else top + unit * 6f, nameStyle)
-        canvas.drawText(date, margin, top + unit * 9.8f, small)
-        if (details.isNotEmpty()) {
-            val x = photo.width - margin - big.measureText(details)
-            canvas.drawText(details, x, top + unit * 7.6f, big)
-            canvas.drawRect(x - unit * 2.4f, top + unit * 3.6f, x - unit * 2.1f, top + unit * 9.6f, Paint().apply { color = 0xFFFFA733.toInt() })
+        canvas.drawColor(if (light) Color.WHITE else 0xFF111214.toInt())
+        canvas.drawBitmap(photo, side.toFloat(), side.toFloat(), null)
+        val top = out.height - strip.toFloat()
+        // The words stay readable on a bright picture.
+        if (onPhoto) canvas.drawRect(0f, top - strip * .6f, out.width.toFloat(), out.height.toFloat(), Paint().apply { shader = LinearGradient(0f, top - strip * .6f, 0f, out.height.toFloat(), 0, 0xB0000000.toInt(), Shader.TileMode.CLAMP) })
+
+        val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (light) 0xFF1A1C18.toInt() else Color.WHITE; textSize = unit * 3.3f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
+        val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (light) 0xFF6E7168.toInt() else 0xFFC4C7CC.toInt(); textSize = unit * 2.4f }
+        val words = Paint(small).apply { textSize = unit * 2.9f; typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC) }
+        val left = listOf((if (FramePart.NAME in design.parts) design.name.trim() else "") to bold, design.note.trim() to words).filter { it.first.isNotEmpty() }
+        val right = listOf(details.filter { it.first in design.parts }.joinToString("  ") { it.second } to bold, (if (FramePart.DATE in design.parts) date else "") to small).filter { it.first.isNotEmpty() }
+
+        val margin = if (side > 0) side.toFloat() else unit * 5
+        val taken = right.maxOfOrNull { it.second.measureText(it.first) } ?: 0f
+        val x = out.width - margin - taken
+        fun column(lines: List<Pair<String, Paint>>, at: Float, room: Float) = lines.forEachIndexed { i, (text, paint) ->
+            // Long words shrink, and are cut when they would become too small to read.
+            val fits = Paint(paint).apply { val w = measureText(text); if (w > room) textSize *= (room / w).coerceAtLeast(.6f) }
+            val shown = text.take(fits.breakText(text, true, room, null)).let { if (it.length < text.length) it.dropLast(1).trimEnd() + "…" else it }
+            canvas.drawText(shown, at, top + unit * if (lines.size == 1) 7.6f else if (i == 0) 6f else 10f, fits)
         }
+        column(left, margin, (if (right.isEmpty()) out.width - margin else x - unit * 5) - margin)
+        column(right, x, taken + 1)
+        if (left.isNotEmpty() && right.isNotEmpty()) canvas.drawRect(x - unit * 2.4f, top + unit * 3.4f, x - unit * 2.1f, top + unit * 10.2f, Paint().apply { color = 0xFFFFA733.toInt() })
         return out
     }
 

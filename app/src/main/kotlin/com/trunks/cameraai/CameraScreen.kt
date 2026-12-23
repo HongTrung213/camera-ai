@@ -218,7 +218,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             3 -> Surface.ROTATION_90
             else -> Surface.ROTATION_0
         }
-        val finish = Finish(settings.shape.on(screen), grade.look, settings.frame, settings.stamp, settings.frameName, mm.takeIf { it > 0 && !front }?.roundToInt(), grade.strength, grade.first)
+        val finish = Finish(settings.shape.on(screen), grade.look, settings.design.takeIf { settings.frame }, settings.stamp, mm.takeIf { it > 0 && !front }?.roundToInt(), grade.strength, grade.first)
         val files = ArrayList<File>()
         val assisted = shotMode == CameraMode.AI && settings.aiAuto
         val plan = if (assisted) live.plan else ShotPlan.ONE

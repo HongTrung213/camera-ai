@@ -19,8 +19,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -74,6 +74,8 @@ import com.trunks.cameraai.imaging.DocumentScanner
 import com.trunks.cameraai.imaging.IdCard
 import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.ScanStyle
+import com.trunks.cameraai.imaging.TextLine
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -83,13 +85,14 @@ import org.opencv.core.Mat
 
 data class ScanUi(
     val index: Int, val count: Int, val style: ScanStyle, val adjusting: Boolean = false, val saving: Boolean = false, val reading: Boolean = false,
-    val mark: String = "", val text: String? = null, val message: String? = null,
+    val mark: String = "", val signing: Placed? = null, val signed: Boolean = false, val text: String? = null, val message: String? = null,
 )
 
 class ScanActions(
     val back: () -> Unit = {}, val adjust: () -> Unit = {}, val style: (ScanStyle) -> Unit = {}, val add: () -> Unit = {},
     val delete: () -> Unit = {}, val rotate: () -> Unit = {}, val read: () -> Unit = {}, val mark: (String) -> Unit = {}, val photos: () -> Unit = {},
-    val copyText: (String) -> Unit = {}, val shareText: (String) -> Unit = {}, val closeText: () -> Unit = {}, val pdf: () -> Unit = {}, val images: () -> Unit = {}, val share: () -> Unit = {},
+    val copyText: (String) -> Unit = {}, val shareText: (String) -> Unit = {}, val closeText: () -> Unit = {}, val pdf: () -> Unit = {}, val images: () -> Unit = {}, val word: () -> Unit = {}, val share: () -> Unit = {},
+    val sign: () -> Unit = {}, val signing: SignActions = SignActions(),
 )
 
 private fun render(app: AppModel, page: ScanPage, longSide: Int): Mat {
@@ -97,7 +100,10 @@ private fun render(app: AppModel, page: ScanPage, longSide: Int): Mat {
     val flat = DocumentScanner.flatten(photo, page.quad)
     photo.release()
     if (page.turns % 4 != 0) Core.rotate(flat, flat, page.turns % 4 - 1) // OpenCV numbers its turns from 0
-    return DocumentScanner.enhance(flat, page.style).also { flat.release() }
+    val clear = DocumentScanner.enhance(flat, page.style).also { flat.release() }
+    val signature = app.signature.value
+    if (page.sign == null || signature == null) return clear
+    return clear.withSignature(signature, page.sign).also { clear.release() }
 }
 
 /** What gets saved: one picture per page, with both sides of a card together on one sheet. */
@@ -127,7 +133,11 @@ fun ScanRoute(app: AppModel) {
     LaunchedEffect(message) { if (message != null) { kotlinx.coroutines.delay(3500); app.message.value = null } }
 
     // Going back keeps the pages, so another one can be added.
-    val back = { if (adjusting != null) adjusting = null else app.leaveScan() }
+    val signature by app.signature.collectAsStateWithLifecycle()
+    /** The signature while it is being moved. */
+    var signing by remember { mutableStateOf<Placed?>(null) }
+    var writing by remember { mutableStateOf(false) }
+    val back = { if (adjusting != null) adjusting = null else if (signing != null) signing = null else app.leaveScan() }
     BackHandler(onBack = back)
 
     val context = LocalContext.current
@@ -136,13 +146,13 @@ fun ScanRoute(app: AppModel) {
     var text by remember { mutableStateOf<String?>(null) }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { it.forEach(app::importPage) }
 
-    fun read() {
+    /** Reads all pages. Grey reads best, whatever style they are shown in, and a signature would only confuse. */
+    fun read(use: suspend (List<List<TextLine>>) -> Unit) {
         if (reading) return
         reading = true
         scope.launch {
             try {
-                // Grey reads best, whatever style the page is shown in.
-                text = app.engine.readText(pages.asSequence().map { render(app, it.copy(style = ScanStyle.GRAY), Media.MAX_SIDE) })
+                use(app.engine.readText(pages.asSequence().map { render(app, it.copy(style = ScanStyle.GRAY, sign = null), Media.MAX_SIDE) }))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -151,6 +161,17 @@ fun ScanRoute(app: AppModel) {
             } finally {
                 reading = false
             }
+        }
+    }
+
+    fun word() = read { found ->
+        if (found.all { it.isEmpty() }) app.message.value = Message(R.string.text_none)
+        else try {
+            withContext(Dispatchers.IO) { app.media.saveWord(found) }
+            app.message.value = Message(R.string.saved_to, Media.PAPER_FOLDER)
+        } catch (e: IOException) {
+            Log.e(AppModel.TAG, "save word", e)
+            app.message.value = Message(R.string.save_failed)
         }
     }
 
@@ -174,7 +195,7 @@ fun ScanRoute(app: AppModel) {
     fun pdf() = app.media.savePdf(sheets(app, pages).map { m -> m.toJpegPage().also { m.release() } }.toList())
 
     ScanContent(
-        ScanUi(pager.currentPage, pages.size, page.style, adjusting != null, saving, reading, mark, text, message?.let { stringResource(it.text, *it.args) }),
+        ScanUi(pager.currentPage, pages.size, page.style, adjusting != null, saving, reading, mark, signing, page.sign != null, text, message?.let { stringResource(it.text, *it.args) }),
         ScanActions(
             back = back,
             adjust = {
@@ -184,8 +205,9 @@ fun ScanRoute(app: AppModel) {
             style = { app.changePage(page.copy(style = it)) },
             add = { app.open(Screen.Camera) },
             delete = { app.deletePage(page) },
-            rotate = { app.changePage(page.copy(turns = (page.turns + 1) % 4)) },
-            read = ::read,
+            rotate = { app.changePage(page.copy(turns = (page.turns + 1) % 4, sign = page.sign?.turned())) },
+            read = { read { found -> text = found.filter { it.isNotEmpty() }.joinToString("\n\n") { page -> page.joinToString("\n") { it.text } } } },
+            word = ::word,
             mark = { app.mark.value = it },
             photos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             copyText = {
@@ -195,7 +217,7 @@ fun ScanRoute(app: AppModel) {
             },
             shareText = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, it), null)) },
             closeText = { text = null },
-            pdf = { save { pdf(); app.scanSaved = true; app.message.value = Message(R.string.saved_to, Media.PDF_FOLDER) } },
+            pdf = { save { pdf(); app.scanSaved = true; app.message.value = Message(R.string.saved_to, Media.PAPER_FOLDER) } },
             images = {
                 save {
                     sheets(app, pages).forEach { m -> app.media.savePhoto(m, "_scan"); m.release() }
@@ -203,6 +225,13 @@ fun ScanRoute(app: AppModel) {
                     app.message.value = Message(R.string.saved_to, Media.PHOTO_FOLDER)
                 }
             },
+            sign = { if (signature == null) writing = true else signing = page.sign ?: Placed() },
+            signing = SignActions(
+                change = { signing = it },
+                again = { writing = true },
+                remove = { app.changePage(page.copy(sign = null)); signing = null },
+                done = { app.changePage(page.copy(sign = signing)); signing = null },
+            ),
             share = { save { app.media.share(pdf(), "application/pdf") } },
         ),
     ) {
@@ -212,10 +241,17 @@ fun ScanRoute(app: AppModel) {
                 value = withContext(Dispatchers.Default) { app.media.load(page.file, Media.PREVIEW_SIDE).let { m -> m.toBitmap().also { m.release() } } }
             }
             CornerEditor(photo, quad) { adjusting = it }
+        } else if (signing != null && signature != null) {
+            val clear = page.copy(sign = null)
+            val picture by produceState<Bitmap?>(null, clear) {
+                value = withContext(Dispatchers.Default) { render(app, clear, Media.PREVIEW_SIDE).let { m -> m.toBitmap().also { m.release() } } }
+            }
+            SignaturePlacer(picture, signature!!, signing!!) { signing = it }
         } else {
             HorizontalPager(pager, key = { pages[it].id }) { i ->
                 val shown = pages[i]
-                val picture by produceState<Bitmap?>(null, shown) {
+                // Every signed page changes with the signature.
+                val picture by produceState<Bitmap?>(null, shown, signature.takeIf { shown.sign != null }) {
                     value = withContext(Dispatchers.Default) { render(app, shown, Media.PREVIEW_SIDE).let { m -> m.toBitmap().also { m.release() } } }
                 }
                 Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), Alignment.Center) {
@@ -224,6 +260,7 @@ fun ScanRoute(app: AppModel) {
             }
         }
     }
+    if (writing) SignatureDialog({ app.keepSignature(it); writing = false; signing = signing ?: page.sign ?: Placed() }) { writing = false }
 }
 
 @Composable
@@ -234,36 +271,43 @@ fun ScanContent(ui: ScanUi, actions: ScanActions, picture: @Composable () -> Uni
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(actions.back) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
             Text(stringResource(R.string.scan_title, ui.index + 1, ui.count), Modifier.weight(1f))
-            if (!ui.adjusting) {
+            if (!ui.adjusting && ui.signing == null) {
                 TextButton(actions.delete, enabled = idle) { Text(stringResource(R.string.delete_page)) }
                 IconButton(actions.share, enabled = idle) { Icon(painterResource(R.drawable.ic_share), stringResource(R.string.share)) }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { picture() }
         Text(
-            ui.message ?: if (ui.adjusting) stringResource(R.string.scan_adjust) else "",
+            ui.message ?: if (ui.adjusting) stringResource(R.string.scan_adjust) else if (ui.signing != null) stringResource(R.string.sign_move) else if (ui.reading) stringResource(R.string.reading_text) else "",
             Modifier.fillMaxWidth().padding(8.dp), MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
         )
         if (ui.adjusting) {
             Button(actions.adjust, Modifier.fillMaxWidth().padding(16.dp)) { Text(stringResource(R.string.scan_done_corners)) }
             return@Column
         }
+        if (ui.signing != null) { SignaturePanel(ui.signing, actions.signing); return@Column }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
             ScanStyle.entries.forEach { s -> FilterChip(s == ui.style, { actions.style(s) }, { Text(stringResource(s.label)) }, enabled = idle) }
         }
-        Row(Modifier.fillMaxWidth().padding(8.dp, 4.dp)) {
-            val each = Modifier.weight(1f)
-            Tool(R.drawable.ic_corners, R.string.scan_corners, idle, each, actions.adjust)
-            Tool(R.drawable.ic_rotate, R.string.rotate_page, idle, each, actions.rotate)
-            Tool(R.drawable.ic_text, if (ui.reading) R.string.reading_text else R.string.read_text, idle, each, actions.read)
-            Tool(R.drawable.ic_mark, R.string.mark, idle, each, { marking = true }, on = ui.mark.isNotBlank())
-            Tool(R.drawable.ic_photos, R.string.add_from_photos, idle, each, actions.photos)
+        Column(Modifier.fillMaxWidth().padding(8.dp, 2.dp)) {
+            @Composable
+            fun Line(content: @Composable RowScope.(Modifier) -> Unit) = Row { content(Modifier.weight(1f)) }
+            Line { each ->
+                Tool(R.drawable.ic_corners, R.string.scan_corners, idle, each, actions.adjust)
+                Tool(R.drawable.ic_rotate, R.string.rotate_page, idle, each, actions.rotate)
+                Tool(R.drawable.ic_sign, R.string.sign, idle, each, actions.sign, on = ui.signed)
+                Tool(R.drawable.ic_mark, R.string.mark, idle, each, { marking = true }, on = ui.mark.isNotBlank())
+            }
+            Line { each ->
+                Tool(R.drawable.ic_text, R.string.read_text, idle, each, actions.read)
+                Tool(R.drawable.ic_word, R.string.save_word, idle, each, actions.word)
+                Tool(R.drawable.ic_image, R.string.save_images, idle, each, actions.images)
+                Tool(R.drawable.ic_photos, R.string.add_from_photos, idle, each, actions.photos)
+            }
         }
         Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 16.dp), Arrangement.spacedBy(8.dp)) {
-            val tight = PaddingValues(horizontal = 6.dp)
-            OutlinedButton(actions.add, Modifier.weight(1f), enabled = idle, contentPadding = tight) { Text(stringResource(R.string.add_page), maxLines = 1) }
-            OutlinedButton(actions.images, Modifier.weight(1f), enabled = idle, contentPadding = tight) { Text(stringResource(R.string.save_images), maxLines = 1) }
-            Button(actions.pdf, Modifier.weight(1f), enabled = idle, contentPadding = tight) { Text(stringResource(if (ui.saving) R.string.saving else R.string.save_pdf), maxLines = 1) }
+            OutlinedButton(actions.add, Modifier.weight(1f), enabled = idle) { Text(stringResource(R.string.add_page), maxLines = 1) }
+            Button(actions.pdf, Modifier.weight(1f), enabled = idle) { Text(stringResource(if (ui.saving) R.string.saving else R.string.save_pdf), maxLines = 1) }
         }
     }
     if (marking) MarkDialog(ui.mark, { actions.mark(it); marking = false }) { marking = false }
@@ -272,8 +316,8 @@ fun ScanContent(ui: ScanUi, actions: ScanActions, picture: @Composable () -> Uni
 
 @Composable
 private fun Tool(@DrawableRes icon: Int, @StringRes name: Int, enabled: Boolean, modifier: Modifier, onClick: () -> Unit, on: Boolean = false) = Column(
-    modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled, role = Role.Button, onClick = onClick).padding(vertical = 10.dp),
-    Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally,
+    modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled, role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+    Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
 ) {
     val tone = if (!enabled) MaterialTheme.colorScheme.outline else if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Icon(painterResource(icon), null, tint = tone)

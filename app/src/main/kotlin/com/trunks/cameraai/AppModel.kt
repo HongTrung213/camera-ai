@@ -65,7 +65,7 @@ enum class CameraMode {
 /** Choices that are remembered between sessions. */
 data class Settings(
     val autoSharpen: Boolean = true, val coach: Boolean = true, val grid: Boolean = true, val histogram: Boolean = false,
-    val peaks: Boolean = true, val autoScan: Boolean = true, val frame: Boolean = false, val frameName: String = "",
+    val peaks: Boolean = true, val autoScan: Boolean = true, val frame: Boolean = false, val design: FrameDesign = FrameDesign(),
     val shape: Shape = Shape.FOUR_THREE, val look: Look = Look.NONE,
     val stamp: Boolean = false, val raw: Boolean = false, val aperture: Float = 2f, val bokeh: Bokeh = Bokeh.ROUND,
     val strength: Float = 1f,
@@ -80,7 +80,7 @@ data class Settings(
 )
 
 /** [turns] is in clockwise quarter turns. A card has its two sides printed together on one sheet. */
-data class ScanPage(val file: File, val quad: Quad, val style: ScanStyle = ScanStyle.COLOR, val turns: Int = 0, val card: Boolean = false, val id: String = UUID.randomUUID().toString())
+data class ScanPage(val file: File, val quad: Quad, val style: ScanStyle = ScanStyle.COLOR, val turns: Int = 0, val card: Boolean = false, val sign: Placed? = null, val id: String = UUID.randomUUID().toString())
 
 /** What happened to the last photo. [progress] is set while it is being sharpened. */
 data class LastShot(val uri: Uri, val thumbnail: Bitmap?, val progress: Float? = null)
@@ -90,7 +90,7 @@ class Message(@param:StringRes val text: Int, vararg val args: Any)
 class AppModel(app: Application) : AndroidViewModel(app) {
     val media = Media(app)
     val engine = Engine(app)
-    private val store = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     private val _screen = MutableStateFlow<Screen>(Screen.Camera)
     val screen = _screen.asStateFlow()
@@ -100,6 +100,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val settings = _settings.asStateFlow()
     /** Text printed across saved pages, such as "only for opening a bank account". */
     val mark = MutableStateFlow("")
+
+    private val _signature = MutableStateFlow(prefs.getString("signature", null)?.let(Signature::decode))
+    /** Kept in the app's own storage, for the next document. */
+    val signature = _signature.asStateFlow()
+
+    fun keepSignature(next: Signature) {
+        _signature.value = next
+        scanSaved = false
+        prefs.edit { putString("signature", next.encode()) }
+    }
 
     private val _lastShot = MutableStateFlow<LastShot?>(null)
     val lastShot = _lastShot.asStateFlow()
@@ -148,10 +158,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun remember(next: Settings) {
-        store.edit {
+        prefs.edit {
             putBoolean("autoSharpen", next.autoSharpen); putBoolean("coach", next.coach); putBoolean("grid", next.grid)
             putBoolean("histogram", next.histogram); putBoolean("peaks", next.peaks); putBoolean("autoScan", next.autoScan)
-            putBoolean("frame", next.frame); putString("frameName", next.frameName)
+            putBoolean("frame", next.frame); next.design.let { d ->
+                putString("frameName", d.name); putString("frameNote", d.note); putString("frameStyle", d.style.name); putBoolean("frameClean", d.clean)
+                putStringSet("frameParts", d.parts.map { it.name }.toSet())
+            }
             putString("shape", next.shape.name); putString("look", next.look.name)
             putBoolean("stamp", next.stamp); putBoolean("raw", next.raw); putFloat("aperture", next.aperture); putString("bokeh", next.bokeh.name)
             putFloat("strength", next.strength); putBoolean("aiAuto", next.aiAuto); putBoolean("proHistogram", next.proHistogram); putBoolean("trails", next.trails); putBoolean("aiShutter", next.aiShutter)
@@ -159,16 +172,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun readSettings(): Settings {
-        val d = Settings(frameName = phoneName())
+        val d = Settings(design = FrameDesign(phoneName()))
         return Settings(
-            store.getBoolean("autoSharpen", d.autoSharpen), store.getBoolean("coach", d.coach), store.getBoolean("grid", d.grid),
-            store.getBoolean("histogram", d.histogram), store.getBoolean("peaks", d.peaks), store.getBoolean("autoScan", d.autoScan),
-            store.getBoolean("frame", d.frame), store.getString("frameName", null) ?: d.frameName,
-            Shape.entries.find { it.name == store.getString("shape", null) } ?: d.shape,
-            Look.entries.find { it.name == store.getString("look", null) } ?: d.look,
-            store.getBoolean("stamp", d.stamp), store.getBoolean("raw", d.raw), store.getFloat("aperture", d.aperture),
-            Bokeh.entries.find { it.name == store.getString("bokeh", null) } ?: d.bokeh,
-            store.getFloat("strength", d.strength), store.getBoolean("proHistogram", d.proHistogram), store.getBoolean("aiAuto", d.aiAuto), store.getBoolean("trails", d.trails), store.getBoolean("aiShutter", d.aiShutter),
+            prefs.getBoolean("autoSharpen", d.autoSharpen), prefs.getBoolean("coach", d.coach), prefs.getBoolean("grid", d.grid),
+            prefs.getBoolean("histogram", d.histogram), prefs.getBoolean("peaks", d.peaks), prefs.getBoolean("autoScan", d.autoScan),
+            prefs.getBoolean("frame", d.frame), FrameDesign(
+                prefs.getString("frameName", null) ?: d.design.name, prefs.getString("frameNote", null) ?: d.design.note,
+                prefs.getStringSet("frameParts", null)?.let { on -> FramePart.entries.filter { it.name in on }.toSet() } ?: d.design.parts,
+                FrameStyle.entries.find { it.name == prefs.getString("frameStyle", null) } ?: d.design.style, prefs.getBoolean("frameClean", d.design.clean),
+            ),
+            Shape.entries.find { it.name == prefs.getString("shape", null) } ?: d.shape,
+            Look.entries.find { it.name == prefs.getString("look", null) } ?: d.look,
+            prefs.getBoolean("stamp", d.stamp), prefs.getBoolean("raw", d.raw), prefs.getFloat("aperture", d.aperture),
+            Bokeh.entries.find { it.name == prefs.getString("bokeh", null) } ?: d.bokeh,
+            prefs.getFloat("strength", d.strength), prefs.getBoolean("proHistogram", d.proHistogram), prefs.getBoolean("aiAuto", d.aiAuto), prefs.getBoolean("trails", d.trails), prefs.getBoolean("aiShutter", d.aiShutter),
         )
     }
 
@@ -245,10 +262,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         LastShot(media.savePhoto(suffix) { out -> file.inputStream().use { it.copyTo(out) } }, photo.thumbnail())
 
     private fun save(picture: Mat, finish: Finish, exif: ExifInterface, suffix: String): LastShot {
-        val done = PhotoFinisher.finish(picture, finish, exif)
+        val styled = PhotoFinisher.style(picture, finish)
+        if (finish.frame == null && !finish.stamp) return store(styled, exif, suffix).also { styled.release() }
+        // First, so that the framed one is the newest in the gallery. A sharpened copy comes on top of a clean photo that is there already.
+        if (finish.frame?.clean == true && suffix != SHARP) store(styled, exif, suffix + CLEAN)
+        val done = PhotoFinisher.decorate(styled, finish, exif)
+        styled.release()
+        return store(done, exif, suffix).also { done.release() }
+    }
+
+    private fun store(done: Mat, exif: ExifInterface, suffix: String): LastShot {
         val uri = media.savePhoto(done, suffix)
         val shot = LastShot(uri, done.thumbnail())
-        done.release()
         // The picture is safe already; losing these details is not worth an error.
         runCatching { media.copyDetails(exif, uri) }.onFailure { Log.w(TAG, "copy details", it) }
         return shot
@@ -463,6 +488,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         const val TAG = "CameraAI"
         const val SHARP = "_net"
         const val ORIGINAL = "_goc"
+        /** Without the frame. */
+        const val CLEAN = "_sach"
         const val PORTRAIT = "_chandung"
         const val NIGHT = "_dem"
         const val HDR = "_hdr"

@@ -3,9 +3,10 @@ package com.trunks.cameraai
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -119,7 +121,7 @@ fun DialRow(ui: CameraUi, open: Dial?, onOpen: (Dial) -> Unit) {
                 Dial.SHUTTER -> ui.abilities.shutters.isNotEmpty()
                 Dial.EV -> !ui.abilities.ev.isEmpty() && ui.abilities.ev.first != ui.abilities.ev.last && m.program != Program.MANUAL
                 Dial.FOCUS -> ui.abilities.focus
-                Dial.BALANCE -> ui.abilities.balances.size > 1
+                Dial.BALANCE -> ui.abilities.balances.size > 1 || ui.abilities.kelvins.isNotEmpty()
                 Dial.LOOK -> true
             }
             val byHand = when (d) {
@@ -127,7 +129,7 @@ fun DialRow(ui: CameraUi, open: Dial?, onOpen: (Dial) -> Unit) {
                 Dial.SHUTTER -> m.shutterNs != null
                 Dial.EV -> m.ev != 0
                 Dial.FOCUS -> m.focus != null
-                Dial.BALANCE -> m.balance != WhiteBalance.AUTO
+                Dial.BALANCE -> m.balance != WhiteBalance.AUTO || m.kelvin != null
                 Dial.LOOK -> ui.settings.look != Look.NONE
             }
             val value = when (d) {
@@ -135,7 +137,7 @@ fun DialRow(ui: CameraUi, open: Dial?, onOpen: (Dial) -> Unit) {
                 Dial.SHUTTER -> (m.shutterNs ?: ui.reading.shutterNs.takeIf { it > 0 })?.let(ExposureScale::label) ?: "A"
                 Dial.EV -> evLabel(m.ev * ui.abilities.evStep)
                 Dial.FOCUS -> m.focus?.let { "${(it * 100).roundToInt()}" } ?: "AF"
-                Dial.BALANCE -> if (m.balance == WhiteBalance.AUTO) "AWB" else stringResource(m.balance.label)
+                Dial.BALANCE -> if (m.kelvin != null) "${m.kelvin}K" else if (m.balance == WhiteBalance.AUTO) "AWB" else stringResource(m.balance.label)
                 Dial.LOOK -> stringResource(ui.settings.look.label)
             }
             Column(
@@ -159,6 +161,13 @@ internal fun evLabel(ev: Float) = if (abs(ev) < .05f) "±0" else "%+.1f".format(
 fun LookPanel(ui: CameraUi, actions: CameraActions) = Column(Modifier.fillMaxWidth().background(Shade, RoundedCornerShape(12.dp)).padding(vertical = 6.dp)) {
     LookStrip(ui.thumbs, ui.settings.look, ui.suggested) { actions.settings(ui.settings.copy(look = it)) }
     if (ui.settings.look != Look.NONE) StrengthRow(ui.settings.strength, Modifier.padding(horizontal = 14.dp)) { actions.settings(ui.settings.copy(strength = it)) }
+}
+
+/** Common lights above the wheel, for those who do not know their temperature. */
+@Composable
+fun LightPanel(ui: CameraUi, actions: CameraActions) = Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Shade).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
+    val m = ui.manual
+    ui.abilities.balances.filter { it != WhiteBalance.AUTO }.forEach { b -> Choice(stringResource(b.label), m.kelvin == null && m.balance == b) { actions.manual(m.copy(balance = b, kelvin = null)) } }
 }
 
 /** Turns whatever is chosen in the line above. The button on the left hands it back to the phone. */
@@ -197,7 +206,11 @@ fun CommandWheel(dial: Dial, ui: CameraUi, actions: CameraActions) {
             val near = stringResource(R.string.near)
             Wheel("AF", m.focus == null, { actions.manual(m.copy(focus = null)) }, if (a.focus) (0..100).toList() else emptyList(), ((m.focus ?: 0f) * 100).roundToInt(), { if (it == 0) far else if (it == 100) near else "$it" }, { it % 10 == 0 }) { actions.manual(m.copy(focus = it / 100f)) }
         }
-        Dial.BALANCE -> Wheel(auto, m.balance == WhiteBalance.AUTO, { actions.manual(m.copy(balance = WhiteBalance.AUTO)) }, a.balances, a.balances.indexOf(m.balance).coerceAtLeast(0), { stringResource(it.label) }, { true }) { actions.manual(m.copy(balance = it)) }
+        Dial.BALANCE -> if (a.kelvins.isNotEmpty()) {
+            Wheel(auto, m.balance == WhiteBalance.AUTO && m.kelvin == null, { actions.manual(m.copy(balance = WhiteBalance.AUTO, kelvin = null)) }, a.kelvins, a.kelvins.nearest(m.kelvin ?: m.balance.kelvin), { "${it}K" }, { a.kelvins[it] % 500 == 0 }) {
+                actions.manual(m.copy(balance = WhiteBalance.AUTO, kelvin = it))
+            }
+        } else Wheel(auto, m.balance == WhiteBalance.AUTO, { actions.manual(m.copy(balance = WhiteBalance.AUTO)) }, a.balances, a.balances.indexOf(m.balance).coerceAtLeast(0), { stringResource(it.label) }, { true }) { actions.manual(m.copy(balance = it)) }
         Dial.LOOK -> Wheel(stringResource(R.string.off), ui.settings.look == Look.NONE, { actions.settings(ui.settings.copy(look = Look.NONE)) }, Look.entries, ui.settings.look.ordinal, { stringResource(it.label) }, { true }) { actions.settings(ui.settings.copy(look = it)) }
     }
 }

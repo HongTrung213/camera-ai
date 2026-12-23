@@ -11,9 +11,8 @@ import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import com.trunks.cameraai.imaging.JpegPage
 import com.trunks.cameraai.imaging.PdfWriter
-import org.opencv.android.Utils
-import org.opencv.core.Mat
-import org.opencv.imgproc.Imgproc
+import com.trunks.cameraai.imaging.TextLine
+import com.trunks.cameraai.imaging.WordWriter
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -21,6 +20,9 @@ import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.opencv.android.Utils
+import org.opencv.core.Mat
+import org.opencv.imgproc.Imgproc
 
 /** Reads and writes pictures. All of it blocks, so call it off the main thread. */
 class Media(private val context: Context) {
@@ -62,8 +64,13 @@ class Media(private val context: Context) {
 
     fun savePdf(pages: List<JpegPage>): Uri = insert(
         MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-        "Scan_${stamp()}.pdf", "application/pdf", PDF_FOLDER,
+        "Scan_${stamp()}.pdf", "application/pdf", PAPER_FOLDER,
     ) { PdfWriter.write(pages, it) }
+
+    fun saveWord(pages: List<List<TextLine>>): Uri = insert(
+        MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+        "Scan_${stamp()}.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", PAPER_FOLDER,
+    ) { WordWriter.write(pages, it) }
 
     private fun insert(collection: Uri, name: String, type: String, folder: String, write: (OutputStream) -> Unit): Uri {
         val values = ContentValues().apply {
@@ -100,7 +107,7 @@ class Media(private val context: Context) {
         const val MAX_SIDE = 6000
         const val PREVIEW_SIDE = 1600
         val PHOTO_FOLDER = "${Environment.DIRECTORY_PICTURES}/Camera AI"
-        val PDF_FOLDER = "${Environment.DIRECTORY_DOCUMENTS}/Camera AI"
+        val PAPER_FOLDER = "${Environment.DIRECTORY_DOCUMENTS}/Camera AI"
     }
 }
 

@@ -204,7 +204,9 @@ class ImagingTest {
     @Test fun `reads vietnamese from a scanned photo`() {
         val photo = sample("receipt")
         val page = DocumentScanner.enhance(DocumentScanner.flatten(photo, DocumentScanner.findPage(photo)!!), ScanStyle.GRAY)
-        val text = TextReader(File(System.getProperty("models"), "tessdata")).use { it.read(page) }
+        val lines = TextReader(File(System.getProperty("models"), "tessdata")).use { it.read(page) }
+        File(out, "scan.docx").outputStream().use { WordWriter.write(listOf(lines, lines), it) }
+        val text = lines.joinToString("\n") { it.text }
         println(text.lines().take(12).joinToString("\n"))
         val good = text.lines().count { "Cà phê sữa đá, số lượng" in it && "thành tiền" in it }
         println("lines read right: $good of 22")

@@ -8,6 +8,8 @@ import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.ColorSpaceTransform
+import android.hardware.camera2.params.RggbChannelVector
 import android.os.Build
 import android.util.Log
 import android.util.Size
@@ -38,6 +40,8 @@ import com.trunks.cameraai.imaging.ExposureScale
 import com.trunks.cameraai.imaging.Lens
 import com.trunks.cameraai.imaging.LightMeter
 import com.trunks.cameraai.imaging.Optics
+import com.trunks.cameraai.imaging.SensorColors
+import com.trunks.cameraai.imaging.WhiteLight
 import java.io.File
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
@@ -49,13 +53,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class WhiteBalance(val mode: Int) {
-    AUTO(CameraMetadata.CONTROL_AWB_MODE_AUTO),
-    LAMP(CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT),
-    TUBE(CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT),
-    SUN(CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT),
-    CLOUD(CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT),
-    SHADE(CameraMetadata.CONTROL_AWB_MODE_SHADE),
+/** [kelvin] is roughly the light each is meant for. */
+enum class WhiteBalance(val mode: Int, val kelvin: Int) {
+    AUTO(CameraMetadata.CONTROL_AWB_MODE_AUTO, 5500),
+    LAMP(CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT, 2800),
+    TUBE(CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT, 4000),
+    SUN(CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT, 5500),
+    CLOUD(CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT, 6500),
+    SHADE(CameraMetadata.CONTROL_AWB_MODE_SHADE, 7500),
 }
 
 /** What the user has fixed by hand. Null means the phone decides. */
@@ -67,6 +72,8 @@ data class Manual(
     /** Exposure compensation in thirds of a stop or whatever step the phone uses. */
     val ev: Int = 0,
     val balance: WhiteBalance = WhiteBalance.AUTO,
+    /** Colour temperature of the light, which takes the place of [balance]. */
+    val kelvin: Int? = null,
     /** Keeps the exposure as it is now, whatever comes into view. */
     val locked: Boolean = false,
 ) {
@@ -81,6 +88,8 @@ data class Abilities(
     val ev: IntRange = 0..0,
     val evStep: Float = 0f,
     val balances: List<WhiteBalance> = listOf(WhiteBalance.AUTO),
+    /** Colour temperatures that can be set. */
+    val kelvins: List<Int> = emptyList(),
 )
 
 /** Settings of the frame on screen. */
@@ -129,6 +138,9 @@ class CameraController(private val context: Context, private val view: PreviewVi
     private var isoRange = 0..0
     private var shutterRange = 0L..0L
     private var nearest = 0f
+    /** Set when the phone works out colours from a temperature by itself. */
+    private var kelvinRange: IntRange? = null
+    private var sensorColors = emptyList<SensorColors>()
     private var manual = Manual()
 
     /** The last values the phone chose by itself; the starting point when the user fixes only one of the two. */
@@ -214,6 +226,10 @@ class CameraController(private val context: Context, private val view: PreviewVi
         isoRange = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)?.let { it.lower..it.upper } ?: 0..0
         shutterRange = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)?.let { it.lower..minOf(it.upper, LONGEST) } ?: 0L..0L
         nearest = info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+        kelvinRange = if (Build.VERSION.SDK_INT >= 36 && info.getCameraCharacteristic(CameraCharacteristics.COLOR_CORRECTION_AVAILABLE_MODES)?.contains(CameraMetadata.COLOR_CORRECTION_MODE_CCT) == true) {
+            info.getCameraCharacteristic(CameraCharacteristics.COLOR_CORRECTION_COLOR_TEMPERATURE_RANGE)?.let { it.lower..it.upper }
+        } else null
+        sensorColors = if (CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING in can) readColors(info) else emptyList()
         val modes = info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES) ?: intArrayOf()
         val ev = camera.cameraInfo.exposureState
         abilities.value = Abilities(
@@ -223,6 +239,23 @@ class CameraController(private val context: Context, private val view: PreviewVi
             ev = if (ev.isExposureCompensationSupported) ev.exposureCompensationRange.let { it.lower..it.upper } else 0..0,
             evStep = ev.exposureCompensationStep.toFloat(),
             balances = WhiteBalance.entries.filter { it == WhiteBalance.AUTO || it.mode in modes },
+            kelvins = kelvinRange?.let { range -> WhiteLight.STEPS.filter { it in range } } ?: if (CameraMetadata.CONTROL_AWB_MODE_OFF in modes && sensorColors.isNotEmpty()) WhiteLight.STEPS else emptyList(),
+        )
+    }
+
+    /** The maker's measurements of the sensor, which phones with raw photos carry along. */
+    private fun readColors(info: Camera2CameraInfo): List<SensorColors> {
+        fun <T> read(key: CameraCharacteristics.Key<T>) = info.getCameraCharacteristic(key)
+        fun one(light: Int?, from: ColorSpaceTransform?, to: ColorSpaceTransform?): SensorColors? {
+            if (light == null || from == null || to == null) return null
+            fun numbers(m: ColorSpaceTransform) = DoubleArray(9) { m.getElement(it % 3, it / 3).toDouble() }
+            val colors = SensorColors(WhiteLight.ofIlluminant(light), numbers(from), numbers(to))
+            // Some phones fill these in with zeros.
+            return colors.takeIf { c -> (c.fromXyz + c.toXyz).all { it.isFinite() } && (0..2).all { row -> (0..2).sumOf { c.toXyz[row * 3 + it] } > .3 } && WhiteLight.STEPS.all { WhiteLight.isSound(it, c) } }
+        }
+        return listOfNotNull(
+            one(read(CameraCharacteristics.SENSOR_REFERENCE_ILLUMINANT1), read(CameraCharacteristics.SENSOR_COLOR_TRANSFORM1), read(CameraCharacteristics.SENSOR_FORWARD_MATRIX1)),
+            one(read(CameraCharacteristics.SENSOR_REFERENCE_ILLUMINANT2)?.toInt(), read(CameraCharacteristics.SENSOR_COLOR_TRANSFORM2), read(CameraCharacteristics.SENSOR_FORWARD_MATRIX2)),
         )
     }
 
@@ -274,11 +307,26 @@ class CameraController(private val context: Context, private val view: PreviewVi
             // Most of the visible change happens close by, so give near distances more of the slider.
             options.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, next.focus * next.focus * nearest)
         }
-        if (next.balance != WhiteBalance.AUTO && next.balance in abilities.value.balances) {
+        if (next.kelvin != null && abilities.value.kelvins.isNotEmpty()) options.light(next.kelvin)
+        else if (next.balance != WhiteBalance.AUTO && next.balance in abilities.value.balances) {
             options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, next.balance.mode)
         }
         Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(options.build())
         if (exposure == null && next.ev in abilities.value.ev) camera.cameraControl.setExposureCompensationIndex(next.ev)
+    }
+
+    private fun CaptureRequestOptions.Builder.light(kelvin: Int) {
+        setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_OFF)
+        if (Build.VERSION.SDK_INT >= 36 && kelvinRange != null) {
+            setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_MODE, CameraMetadata.COLOR_CORRECTION_MODE_CCT)
+            setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_COLOR_TEMPERATURE, kelvin)
+            setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_COLOR_TINT, 0)
+            return
+        }
+        val b = WhiteLight.balance(kelvin, sensorColors)
+        setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_MODE, CameraMetadata.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX)
+        setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_GAINS, RggbChannelVector(b.red, b.green, b.green, b.blue))
+        setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_TRANSFORM, ColorSpaceTransform(IntArray(18) { if (it % 2 == 0) (b.toSrgb[it / 2] * 10000).roundToInt() else 10000 }))
     }
 
     /** Makes the picture [stops] brighter or darker than usual and waits until the camera has done so. */

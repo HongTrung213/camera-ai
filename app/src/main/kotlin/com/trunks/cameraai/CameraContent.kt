@@ -40,7 +40,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -83,6 +82,7 @@ import com.trunks.cameraai.imaging.SkillId
 import com.trunks.cameraai.imaging.ZoomScale
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
@@ -157,6 +157,7 @@ private val DIAL = 150.dp
 fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null, startFn: Boolean = false, startZoom: Boolean = false, preview: @Composable BoxScope.() -> Unit) {
     var picked by remember { mutableStateOf(startDial) }
     var more by remember { mutableStateOf(false) }
+    var frame by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(startFn) }
     var shapes by remember { mutableStateOf(false) }
     var modes by remember { mutableStateOf(false) }
@@ -206,10 +207,11 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                     }
                     Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
                         Column(Modifier.padding(10.dp, 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-                            if (menu) MenuPanel(ui, actions, info, { info = !info }, { shapes = true; menu = false }) { menu = false; more = true }
+                            if (menu) MenuPanel(ui, actions, info, { info = !info }, { shapes = true; menu = false }, { menu = false; frame = true }) { menu = false; more = true }
                             else {
                                 Status(ui)
                                 if (pro && dial == Dial.LOOK) LookPanel(ui, actions)
+                                else if (pro && dial == Dial.BALANCE && ui.abilities.kelvins.isNotEmpty() && ui.abilities.balances.size > 1) LightPanel(ui, actions)
                                 else if (pro && info && ui.manual.program == Program.MANUAL && ui.meter != null) ExposureMeter(ui.meter)
                                 if ((ui.mode.hasLooks || ui.skill != null) && strengthOpen && ui.settings.look != Look.NONE) {
                                     StrengthRow(ui.settings.strength, Modifier.fillMaxWidth().background(Shade, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp)) { actions.settings(ui.settings.copy(strength = it)) }
@@ -273,7 +275,8 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
     }
     if (skills) SkillSheet(ui, { actions.skill(it, 0); skills = false }, { actions.endSkill(); skills = false }) { skills = false }
     if (modes) ModeSheet(ui.mode, { actions.mode(it); modes = false }) { modes = false }
-    if (more) MoreSheet(ui.settings, actions.settings) { more = false }
+    if (more) MoreSheet(ui.settings, actions.settings, { more = false; frame = true }) { more = false }
+    if (frame) FrameSheet(ui.settings, ui.mm.takeIf { it > 0 }?.roundToInt(), actions.settings) { frame = false }
 }
 
 /** The picture goes dark for an instant when a photo is taken. */
@@ -574,27 +577,26 @@ private fun Guides(ui: CameraUi, ratio: Float) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MoreSheet(settings: Settings, onChange: (Settings) -> Unit, onClose: () -> Unit) = ModalBottomSheet(onClose) { MoreSettings(settings, onChange) }
+private fun MoreSheet(settings: Settings, onChange: (Settings) -> Unit, onFrame: () -> Unit, onClose: () -> Unit) = ModalBottomSheet(onClose) { MoreSettings(settings, onFrame, onChange) }
 
 @Composable
-fun MoreSettings(s: Settings, onChange: (Settings) -> Unit) {
+fun MoreSettings(s: Settings, onFrame: () -> Unit, onChange: (Settings) -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp, 0.dp, 24.dp, 24.dp)) {
         Toggle(R.string.set_sharpen, R.string.set_sharpen_why, s.autoSharpen) { onChange(s.copy(autoSharpen = it)) }
         Toggle(R.string.set_coach, R.string.set_coach_why, s.coach) { onChange(s.copy(coach = it)) }
         Toggle(R.string.set_grid, null, s.grid) { onChange(s.copy(grid = it)) }
         Toggle(R.string.set_histogram, R.string.set_histogram_why, s.histogram) { onChange(s.copy(histogram = it)) }
         Toggle(R.string.set_peaks, R.string.set_peaks_why, s.peaks) { onChange(s.copy(peaks = it)) }
-        Toggle(R.string.set_frame, R.string.set_frame_why, s.frame) { onChange(s.copy(frame = it)) }
         Toggle(R.string.set_stamp, R.string.set_stamp_why, s.stamp) { onChange(s.copy(stamp = it)) }
-        OutlinedTextField(
-            s.frameName, { onChange(s.copy(frameName = it.take(40))) }, Modifier.fillMaxWidth().padding(top = 12.dp),
-            label = { Text(stringResource(R.string.set_frame_name)) }, singleLine = true,
-        )
+        Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onFrame).padding(vertical = 10.dp)) {
+            Text(stringResource(R.string.frame_edit), color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.set_frame_why), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
 @Composable
-private fun Toggle(@StringRes title: Int, @StringRes why: Int?, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun Toggle(@StringRes title: Int, @StringRes why: Int?, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(stringResource(title))
