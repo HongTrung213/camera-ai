@@ -58,21 +58,25 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.trunks.cameraai.imaging.Bokeh
 import com.trunks.cameraai.imaging.ColorParams
 import com.trunks.cameraai.imaging.Detection
 import com.trunks.cameraai.imaging.Look
+import com.trunks.cameraai.imaging.PortraitSettings
 import kotlinx.coroutines.delay
 
 data class EditorUi(
     val original: Bitmap? = null, val shown: Bitmap? = null, val params: ColorParams = ColorParams(), val look: Look = Look.NONE,
     val found: List<Detection> = emptyList(), val blurred: Set<Detection> = emptySet(), val selected: Detection? = null,
     val progress: Float? = null, val saving: Boolean = false, val canUndo: Boolean = false, val message: String? = null,
+    val portrait: PortraitSettings? = null, val working: Boolean = false,
 )
 
 class EditorActions(
     val back: () -> Unit = {}, val save: () -> Unit = {}, val share: () -> Unit = {}, val change: (ColorParams) -> Unit = {},
     val auto: () -> Unit = {}, val look: (Look) -> Unit = {}, val select: (Detection?) -> Unit = {}, val sharpen: (Detection?) -> Unit = {},
     val stop: () -> Unit = {}, val undo: () -> Unit = {},
+    val blur: (PortraitSettings?) -> Unit = {}, val startBlur: () -> Unit = {}, val focusOn: (Float, Float) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -90,10 +94,12 @@ fun EditorRoute(app: AppModel, uri: Uri) {
         EditorUi(
             editor.original, editor.shown, editor.params, editor.look, editor.found, editor.blurred, editor.selected,
             editor.progress, editor.saving, editor.canUndo, message?.let { stringResource(it.text, *it.args) },
+            editor.portrait, editor.working,
         ),
         EditorActions(
             back, { editor.save() }, { editor.save { app.media.share(it, "image/jpeg") } }, editor::change, editor::auto, editor::style,
             { editor.selected = it }, editor::sharpen, editor::stopSharpening, editor::undo,
+            editor::blur, editor::startBlur, editor::focusOn,
         ),
     )
 }
@@ -101,7 +107,7 @@ fun EditorRoute(app: AppModel, uri: Uri) {
 @Composable
 fun EditorContent(ui: EditorUi, actions: EditorActions, startTab: Int = 0) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
-    val idle = ui.shown != null && ui.progress == null && !ui.saving
+    val idle = ui.shown != null && ui.progress == null && !ui.saving && !ui.working
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(actions.back) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
@@ -110,7 +116,7 @@ fun EditorContent(ui: EditorUi, actions: EditorActions, startTab: Int = 0) {
             IconButton(actions.share, enabled = idle) { Icon(painterResource(R.drawable.ic_share), stringResource(R.string.share)) }
             Button(actions.save, Modifier.padding(start = 4.dp, end = 8.dp), enabled = idle) { Text(stringResource(if (ui.saving) R.string.saving else R.string.save)) }
         }
-        Photo(ui, picking = tab == 1, actions.select, Modifier.weight(1f).fillMaxWidth())
+        Photo(ui, picking = tab == 2, focusing = tab == 1 && ui.portrait != null, actions, Modifier.weight(1f).fillMaxWidth())
         Text(
             ui.message ?: stringResource(R.string.hold_to_compare), Modifier.fillMaxWidth().padding(8.dp),
             color = if (ui.message != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -118,29 +124,35 @@ fun EditorContent(ui: EditorUi, actions: EditorActions, startTab: Int = 0) {
         )
         PrimaryTabRow(tab) {
             Tab(tab == 0, { tab = 0 }, text = { Text(stringResource(R.string.tab_color)) })
-            Tab(tab == 1, { tab = 1 }, text = { Text(stringResource(R.string.tab_sharpen)) })
+            Tab(tab == 1, { tab = 1 }, text = { Text(stringResource(R.string.tab_blur)) })
+            Tab(tab == 2, { tab = 2 }, text = { Text(stringResource(R.string.tab_sharpen)) })
         }
         Box(Modifier.fillMaxWidth().height(264.dp)) {
-            if (tab == 0) ColorPanel(ui.params, ui.look, idle, actions) else SharpenPanel(ui, idle, actions)
+            when (tab) {
+                0 -> ColorPanel(ui.params, ui.look, idle, actions)
+                1 -> BlurPanel(ui, idle, actions)
+                else -> SharpenPanel(ui, idle, actions)
+            }
         }
     }
 }
 
 @Composable
-private fun Photo(ui: EditorUi, picking: Boolean, onSelect: (Detection?) -> Unit, modifier: Modifier) {
+private fun Photo(ui: EditorUi, picking: Boolean, focusing: Boolean, actions: EditorActions, modifier: Modifier) {
     var comparing by remember { mutableStateOf(false) }
     val picture = (if (comparing) ui.original else ui.shown)
     Box(modifier, Alignment.Center) {
         if (picture == null) { CircularProgressIndicator(); return@Box }
         val ratio = picture.width / picture.height.toFloat()
         Box(
-            Modifier.aspectRatio(ratio).pointerInput(ui.found, picking) {
+            Modifier.aspectRatio(ratio).pointerInput(ui.found, picking, focusing) {
                 detectTapGestures(
                     onLongPress = { comparing = true },
                     onPress = { tryAwaitRelease(); comparing = false },
                     onTap = { p ->
                         // Where boxes overlap, the smallest one is what the finger is aimed at.
-                        if (picking) onSelect(ui.found.filter { it.box.contains(p.x / size.width, p.y / size.height) }.minByOrNull { it.box.area })
+                        if (focusing) actions.focusOn(p.x / size.width, p.y / size.height)
+                        if (picking) actions.select(ui.found.filter { it.box.contains(p.x / size.width, p.y / size.height) }.minByOrNull { it.box.area })
                     },
                 )
             },
@@ -186,6 +198,26 @@ private fun Setting(@StringRes label: Int, value: Float, enabled: Boolean, onCha
         // Settle on exactly zero near the middle, which is hard to hit with a finger.
         Slider(value, { onChange(if (it in -0.04f..0.04f) 0f else it) }, Modifier.weight(1f), enabled, valueRange = -1f..1f)
         Text("%+d".format((value * 100).toInt()).replace("+0", "0"), Modifier.width(44.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun BlurPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions) {
+    Column(Modifier.fillMaxSize().padding(20.dp, 14.dp), Arrangement.spacedBy(10.dp)) {
+        val p = ui.portrait
+        if (p == null) {
+            Text(stringResource(R.string.blur_why), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(actions.startBlur, Modifier.fillMaxWidth(), enabled = enabled) { Text(stringResource(if (ui.working) R.string.blurring else R.string.blur_start)) }
+            return@Column
+        }
+        Text(stringResource(R.string.blur_focus), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            APERTURES.forEach { f -> FilterChip(f == p.aperture, { actions.blur(p.copy(aperture = f)) }, { Text("f/$f") }, enabled = enabled) }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            Bokeh.entries.forEach { b -> FilterChip(b == p.bokeh, { actions.blur(p.copy(bokeh = b)) }, { Text(stringResource(b.label)) }, enabled = enabled) }
+        }
+        TextButton({ actions.blur(null) }, enabled = enabled) { Text(stringResource(R.string.blur_off)) }
     }
 }
 

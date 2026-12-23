@@ -11,6 +11,8 @@ import com.trunks.cameraai.imaging.ColorAdjuster
 import com.trunks.cameraai.imaging.ColorParams
 import com.trunks.cameraai.imaging.Detection
 import com.trunks.cameraai.imaging.Look
+import com.trunks.cameraai.imaging.Portrait
+import com.trunks.cameraai.imaging.PortraitSettings
 import com.trunks.cameraai.imaging.Sharpness
 import com.trunks.cameraai.imaging.shrink
 import kotlinx.coroutines.CancellationException
@@ -29,6 +31,9 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
     var shown by mutableStateOf<Bitmap?>(null); private set
     var params by mutableStateOf(ColorParams()); private set
     var look by mutableStateOf(Look.NONE); private set
+    /** Background blur, or null when it is off. */
+    var portrait by mutableStateOf<PortraitSettings?>(null); private set
+    var working by mutableStateOf(false); private set
     var found by mutableStateOf<List<Detection>>(emptyList()); private set
     var blurred by mutableStateOf<Set<Detection>>(emptySet()); private set
     var selected by mutableStateOf<Detection?>(null)
@@ -40,6 +45,9 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
     private val lock = Mutex() // guards the pictures below
     private var full: Mat? = null
     private var small: Mat? = null
+    private var depth: Mat? = null
+    /** The small picture with the background blurred, kept so that colour changes stay quick. */
+    private var smallPortrait: Pair<PortraitSettings, Mat>? = null
     private var beforeSharpen: Mat? = null
     private var render: Job? = null
     private var sharpen: Job? = null
@@ -77,6 +85,43 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
         refresh()
     }
 
+    fun blur(next: PortraitSettings?) {
+        portrait = next
+        refresh()
+    }
+
+    /** Turns the blur on, focused on the main subject. */
+    fun startBlur() = measured { d -> blur(PortraitSettings(focus = Portrait.autoFocus(d, found))) }
+
+    /** Focuses the blur on a spot of the photo, 0..1. */
+    fun focusOn(x: Float, y: Float) = measured { d -> blur((portrait ?: PortraitSettings()).copy(focus = Portrait.nearnessAt(d, x, y))) }
+
+    private fun measured(then: (Mat) -> Unit) {
+        if (working) return
+        working = true
+        scope.launch {
+            try {
+                val d = withContext(Dispatchers.Default) { lock.withLock { depth ?: small?.let { app.engine.depth(it) }?.also { depth = it } } }
+                d?.let(then)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(AppModel.TAG, "measure depth", e)
+                app.message.value = Message(R.string.blur_failed)
+            } finally {
+                working = false
+            }
+        }
+    }
+
+    /** The small picture to colour: the photo, or the photo with its background blurred. Call while holding [lock]. */
+    private fun base(photo: Mat, wanted: PortraitSettings?): Mat {
+        val d = depth
+        if (wanted == null || d == null) return photo
+        smallPortrait?.let { (made, picture) -> if (made == wanted) return picture else picture.release() }
+        return Portrait.render(photo, d, wanted).also { smallPortrait = wanted to it }
+    }
+
     private fun paint(photo: Mat, params: ColorParams, look: Look): Mat {
         val adjusted = ColorAdjuster.apply(photo, params)
         return look.apply(adjusted).also { adjusted.release() }
@@ -93,13 +138,13 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
     private fun refresh() {
         if (render?.isActive == true) return
         render = scope.launch {
-            var drawn: Pair<ColorParams, Look>
+            var drawn: Triple<ColorParams, Look, PortraitSettings?>
             do {
-                drawn = params to look
+                drawn = Triple(params, look, portrait)
                 shown = withContext(Dispatchers.Default) {
-                    lock.withLock { small?.let { s -> paint(s, drawn.first, drawn.second).let { m -> m.toBitmap().also { m.release() } } } }
+                    lock.withLock { small?.let { s -> paint(base(s, drawn.third), drawn.first, drawn.second).let { m -> m.toBitmap().also { m.release() } } } }
                 } ?: shown
-            } while (drawn != params to look)
+            } while (drawn != Triple(params, look, portrait))
         }
     }
 
@@ -151,6 +196,8 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
         full = photo
         small?.release()
         small = shrink(photo, Media.PREVIEW_SIDE)
+        smallPortrait?.second?.release()
+        smallPortrait = null
     }
 
     fun save(then: (Uri) -> Unit = {}) {
@@ -160,7 +207,12 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
             try {
                 val saved = withContext(Dispatchers.Default) {
                     lock.withLock {
-                        val done = paint(checkNotNull(full), params, look)
+                        val photo = checkNotNull(full)
+                        val d = depth
+                        val wanted = portrait
+                        val blurred = if (wanted != null && d != null) Portrait.render(photo, d, wanted) else null
+                        val done = paint(blurred ?: photo, params, look)
+                        blurred?.release()
                         try { app.media.savePhoto(done, "_edit") } finally { done.release() }
                     }
                 }
@@ -181,8 +233,8 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
     fun release() {
         app.viewModelScope.launch(Dispatchers.Default) {
             lock.withLock {
-                listOf(full, small, beforeSharpen).forEach { it?.release() }
-                full = null; small = null; beforeSharpen = null
+                listOf(full, small, beforeSharpen, depth, smallPortrait?.second).forEach { it?.release() }
+                full = null; small = null; beforeSharpen = null; depth = null; smallPortrait = null
             }
         }
     }

@@ -41,6 +41,11 @@ class Media(private val context: Context) {
 
     fun savePhoto(rgb: Mat, suffix: String = ""): Uri = savePhoto(suffix) { rgb.writeJpeg(it) }
 
+    fun saveRaw(file: File): Uri = insert(
+        MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+        "IMG_${stamp()}.dng", "image/x-adobe-dng", PHOTO_FOLDER,
+    ) { out -> file.inputStream().use { it.copyTo(out) } }
+
     fun savePhoto(suffix: String = "", write: (OutputStream) -> Unit): Uri = insert(
         MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
         "IMG_${stamp()}$suffix.jpg", "image/jpeg", PHOTO_FOLDER, write,

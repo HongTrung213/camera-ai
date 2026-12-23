@@ -23,6 +23,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -30,13 +31,18 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.trunks.cameraai.imaging.Exposure
 import com.trunks.cameraai.imaging.ExposureScale
 import com.trunks.cameraai.imaging.Lens
 import com.trunks.cameraai.imaging.Optics
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.File
 import java.util.concurrent.Executor
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 enum class WhiteBalance(val mode: Int) {
     AUTO(CameraMetadata.CONTROL_AWB_MODE_AUTO),
@@ -73,6 +79,9 @@ data class Abilities(
 /** Settings of the frame on screen. */
 data class Reading(val iso: Int = 0, val shutterNs: Long = 0, val aperture: Float = 0f)
 
+/** BEST takes its time, FAST is for several photos in a row, and RAW also gives the sensor data. */
+enum class ShotKind { BEST, FAST, RAW }
+
 /** Owns CameraX. Call it from the main thread. */
 @OptIn(ExperimentalCamera2Interop::class)
 class CameraController(private val context: Context, private val view: PreviewView, private val worker: Executor) {
@@ -80,10 +89,31 @@ class CameraController(private val context: Context, private val view: PreviewVi
     val abilities = MutableStateFlow(Abilities())
     val reading = MutableStateFlow(Reading())
 
-    val capture: ImageCapture = ImageCapture.Builder()
-        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+    var capture: ImageCapture? = null
+        private set
+
+    /** Whether the open camera gives apps the sensor's raw data; null until it is known. */
+    val rawAble = MutableStateFlow<Boolean?>(null)
+
+    private fun build(kind: ShotKind): ImageCapture = ImageCapture.Builder()
+        .setCaptureMode(if (kind == ShotKind.FAST) ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY else ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
         .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(FOUR_BY_THREE).build())
+        .apply { if (kind == ShotKind.RAW) setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG) }
         .build()
+
+    /** Takes one photo into [jpeg], and the raw data into [raw] when it was asked for and the camera can. */
+    suspend fun take(jpeg: File, raw: File?) = suspendCancellableCoroutine { wait ->
+        val capture = checkNotNull(capture) { "the camera is not open" }
+        val withRaw = raw != null && capture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG
+        var left = if (withRaw) 2 else 1
+        val done = object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(result: ImageCapture.OutputFileResults) { if (--left == 0 && wait.isActive) wait.resume(Unit) }
+            override fun onError(e: ImageCaptureException) { if (wait.isActive) wait.resumeWithException(e) }
+        }
+        val main = ContextCompat.getMainExecutor(context)
+        val picture = ImageCapture.OutputFileOptions.Builder(jpeg).build()
+        if (withRaw) capture.takePicture(ImageCapture.OutputFileOptions.Builder(raw!!).build(), picture, main, done) else capture.takePicture(picture, main, done)
+    }
 
     private var camera: Camera? = null
     private var isoRange = 0..0
@@ -121,7 +151,7 @@ class CameraController(private val context: Context, private val view: PreviewVi
     }
 
     /** @param cameraId a back camera, or null for the phone's default one */
-    suspend fun open(owner: LifecycleOwner, front: Boolean, cameraId: String?, analyzer: ImageAnalysis.Analyzer) {
+    suspend fun open(owner: LifecycleOwner, front: Boolean, cameraId: String?, kind: ShotKind, analyzer: ImageAnalysis.Analyzer) {
         val previewBuilder = Preview.Builder().setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(FOUR_BY_THREE).build())
         Camera2Interop.Extender(previewBuilder).setSessionCaptureCallback(object : CameraCaptureSession.CaptureCallback() {
             override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) = note(result)
@@ -143,8 +173,25 @@ class CameraController(private val context: Context, private val view: PreviewVi
             else -> CameraSelector.DEFAULT_BACK_CAMERA
         }
         val fallback = if (front) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
-        provider.unbindAll()
-        val opened = provider.bindToLifecycle(owner, if (provider.hasCamera(wanted)) wanted else fallback, preview, capture, analysis)
+        val selector = if (provider.hasCamera(wanted)) wanted else fallback
+        val able = ImageCapture.OUTPUT_FORMAT_RAW_JPEG in ImageCapture.getImageCaptureCapabilities(provider.getCameraInfo(selector)).supportedOutputFormats
+        fun bind(kind: ShotKind): Camera {
+            provider.unbindAll()
+            val next = build(kind)
+            return provider.bindToLifecycle(owner, selector, preview, next, analysis).also { capture = next }
+        }
+        val opened = if (kind == ShotKind.RAW && able) {
+            try {
+                bind(ShotKind.RAW).also { rawAble.value = true }
+            } catch (e: IllegalArgumentException) {
+                Log.w(AppModel.TAG, "raw does not work together with the preview", e)
+                rawAble.value = false
+                bind(ShotKind.BEST)
+            }
+        } else {
+            rawAble.value = able
+            bind(if (kind == ShotKind.RAW) ShotKind.BEST else kind)
+        }
         camera = opened
         readAbilities(opened)
         apply(manual)

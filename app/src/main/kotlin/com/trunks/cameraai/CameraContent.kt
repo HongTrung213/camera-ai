@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +40,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.trunks.cameraai.imaging.Bokeh
 import com.trunks.cameraai.imaging.ExposureScale
 import com.trunks.cameraai.imaging.Hint
 import com.trunks.cameraai.imaging.Look
@@ -98,6 +102,11 @@ data class CameraUi(
     val abilities: Abilities = Abilities(),
     val reading: Reading = Reading(),
     val focusSpot: Offset? = null,
+    val rawAble: Boolean? = null,
+    /** Photo number in a night burst, or 0. */
+    val burst: Int = 0,
+    val burstOf: Int = 0,
+    val task: String? = null,
     val message: String? = null,
 )
 
@@ -135,7 +144,8 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
         }
         Box(Modifier.fillMaxWidth().height(60.dp), Alignment.Center) {
             when (ui.mode) {
-                CameraMode.PHOTO -> LookRow(ui, actions)
+                CameraMode.PHOTO, CameraMode.NIGHT -> LookRow(ui, actions)
+                CameraMode.PORTRAIT -> PortraitRow(ui.settings, actions.settings)
                 CameraMode.MANUAL -> DialRow(ui, dial) { dial = if (dial == it) null else it }
                 CameraMode.DOCUMENT -> TextButton({ actions.settings(ui.settings.copy(autoScan = !ui.settings.autoScan)) }) {
                     Text(stringResource(if (ui.settings.autoScan) R.string.auto_scan_on else R.string.auto_scan_off), color = pick(ui.settings.autoScan))
@@ -144,7 +154,12 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
             }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.Center) {
-            CameraMode.entries.forEach { m -> Choice(stringResource(m.label), m == ui.mode) { actions.mode(m) } }
+            CameraMode.entries.forEach { m ->
+                val bring = remember { BringIntoViewRequester() }
+                // Six modes do not fit on a narrow phone, so scroll to the chosen one.
+                if (m == ui.mode) LaunchedEffect(m) { bring.bringIntoView() }
+                Box(Modifier.bringIntoViewRequester(bring)) { Choice(stringResource(m.label), m == ui.mode) { actions.mode(m) } }
+            }
         }
         Row(Modifier.fillMaxWidth().padding(24.dp, 6.dp, 24.dp, 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Box(Modifier.size(80.dp, 56.dp), Alignment.CenterStart) {
@@ -163,6 +178,8 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
 private val CameraMode.label: Int
     @StringRes get() = when (this) {
         CameraMode.PHOTO -> R.string.mode_photo
+        CameraMode.PORTRAIT -> R.string.mode_portrait
+        CameraMode.NIGHT -> R.string.mode_night
         CameraMode.MANUAL -> R.string.mode_manual
         CameraMode.DOCUMENT -> R.string.mode_document
         CameraMode.CARD -> R.string.mode_card
@@ -173,6 +190,14 @@ val Look.label: Int
         Look.NONE -> R.string.look_none
         Look.TRUE_TONE -> R.string.look_true
         Look.VIVID -> R.string.look_vivid
+        Look.DSLR_NEUTRAL -> R.string.look_dslr
+        Look.DSLR_PORTRAIT -> R.string.look_dslr_portrait
+        Look.EARLY_CCD -> R.string.look_ccd
+        Look.PORTRAIT_FILM -> R.string.look_portrait_film
+        Look.GOLD_FILM -> R.string.look_gold_film
+        Look.SLIDE_FILM -> R.string.look_slide_film
+        Look.CINEMA_NIGHT -> R.string.look_cinema
+        Look.INSTANT -> R.string.look_instant
         Look.WARM_FILM -> R.string.look_warm_film
         Look.GREEN_FILM -> R.string.look_green_film
         Look.BLUE_HOUR -> R.string.look_blue_hour
@@ -210,7 +235,11 @@ private fun TopBar(ui: CameraUi, actions: CameraActions, onMore: () -> Unit) {
         TextButton(actions.timer) { Text(if (ui.timer == 0) stringResource(R.string.timer_off) else stringResource(R.string.timer_on, ui.timer), color = pick(ui.timer > 0)) }
         if (!ui.mode.isScan) {
             TextButton({ actions.settings(ui.settings.copy(shape = Shape.entries[(ui.settings.shape.ordinal + 1) % Shape.entries.size])) }) { Text(ui.settings.shape.label, color = pick(ui.settings.shape != Shape.FOUR_THREE)) }
-            TextButton({ actions.settings(ui.settings.copy(frame = !ui.settings.frame)) }) { Text(stringResource(R.string.frame), color = pick(ui.settings.frame)) }
+            if (ui.mode == CameraMode.MANUAL) {
+                TextButton({ actions.settings(ui.settings.copy(raw = !ui.settings.raw)) }, enabled = ui.rawAble != false) { Text("RAW", color = if (ui.rawAble == false) MaterialTheme.colorScheme.outline else pick(ui.settings.raw)) }
+            } else {
+                TextButton({ actions.settings(ui.settings.copy(frame = !ui.settings.frame)) }) { Text(stringResource(R.string.frame), color = pick(ui.settings.frame)) }
+            }
         }
         IconButton(actions.pick) { Icon(painterResource(R.drawable.ic_photos), stringResource(R.string.open_photo)) }
         IconButton(onMore) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more)) }
@@ -244,6 +273,25 @@ private fun LookRow(ui: CameraUi, actions: CameraActions, modifier: Modifier = M
         }
     }
 }
+
+@Composable
+private fun PortraitRow(s: Settings, onChange: (Settings) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        APERTURES.forEach { f -> Choice("f/$f", f == s.aperture) { onChange(s.copy(aperture = f)) } }
+        Box(Modifier.padding(horizontal = 6.dp).size(1.dp, 20.dp).background(MaterialTheme.colorScheme.outline))
+        Bokeh.entries.forEach { b -> Choice(stringResource(b.label), b == s.bokeh) { onChange(s.copy(bokeh = b)) } }
+    }
+}
+
+val APERTURES = listOf(1.4f, 2f, 2.8f, 4f, 5.6f)
+
+val Bokeh.label: Int
+    @StringRes get() = when (this) {
+        Bokeh.ROUND -> R.string.bokeh_round
+        Bokeh.SWIRL -> R.string.bokeh_swirl
+        Bokeh.SOFT -> R.string.bokeh_soft
+        Bokeh.HEXAGON -> R.string.bokeh_hexagon
+    }
 
 @Composable
 private fun DialRow(ui: CameraUi, open: Dial?, onOpen: (Dial) -> Unit) {
@@ -346,8 +394,9 @@ private fun LastShotButton(shot: LastShot?, onClick: () -> Unit) {
 
 @Composable
 private fun Notices(ui: CameraUi) {
-    val good = if (ui.mode.isScan) ui.page != null else ui.hint == Hint.GOOD
+    val good = ui.burst == 0 && if (ui.mode.isScan) ui.page != null else ui.hint == Hint.GOOD
     val hint = when {
+        ui.burst > 0 -> stringResource(R.string.night_hold, ui.burst, ui.burstOf)
         ui.mode.isScan -> stringResource(if (ui.page == null) R.string.hint_find_page else if (ui.mode == CameraMode.DOCUMENT && ui.settings.autoScan) R.string.hint_hold_page else R.string.hint_page_found)
         !ui.settings.coach || ui.hint == null -> null
         else -> stringResource(ui.hint.label)
@@ -358,6 +407,7 @@ private fun Notices(ui: CameraUi) {
     )
     if (hint != null) Chip(hint, if (good) MaterialTheme.colorScheme.primary else Shade, if (good) MaterialTheme.colorScheme.onPrimary else Color.White)
     ui.message?.let { Chip(it, Color(0xE610120E), Color.White) }
+    ui.task?.let { Chip(it, Shade, Color.White) }
     ui.lastShot?.progress?.let { Chip(stringResource(R.string.sharpening, (it * 100).toInt()), Shade, Color.White) }
     if (!canPreviewLooks && !ui.mode.isScan && ui.settings.look != Look.NONE) Chip(stringResource(R.string.look_later), Shade, Color.White)
 }
@@ -451,6 +501,8 @@ fun MoreSettings(s: Settings, onChange: (Settings) -> Unit) {
         Toggle(R.string.set_grid, null, s.grid) { onChange(s.copy(grid = it)) }
         Toggle(R.string.set_histogram, R.string.set_histogram_why, s.histogram) { onChange(s.copy(histogram = it)) }
         Toggle(R.string.set_peaks, R.string.set_peaks_why, s.peaks) { onChange(s.copy(peaks = it)) }
+        Toggle(R.string.set_frame, R.string.set_frame_why, s.frame) { onChange(s.copy(frame = it)) }
+        Toggle(R.string.set_stamp, R.string.set_stamp_why, s.stamp) { onChange(s.copy(stamp = it)) }
         OutlinedTextField(
             s.frameName, { onChange(s.copy(frameName = it.take(40))) }, Modifier.fillMaxWidth().padding(top = 12.dp),
             label = { Text(stringResource(R.string.set_frame_name)) }, singleLine = true,

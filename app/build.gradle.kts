@@ -11,8 +11,8 @@ android {
         applicationId = "com.trunks.cameraai"
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         // Almost every phone sold since 2017. Leaving the other processors out halves the download.
         ndk { abiFilters += "arm64-v8a" }
     }

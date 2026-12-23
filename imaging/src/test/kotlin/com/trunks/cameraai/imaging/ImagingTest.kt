@@ -167,7 +167,7 @@ class ImagingTest {
         val photo = sample("coffee")
         val all = Look.entries.map { look -> look.apply(photo).also { assertEquals(photo.size(), it.size()) } }
         val sheet = Mat()
-        Core.hconcat(all.map { m -> Mat().also { Imgproc.resize(m, it, Size(300.0, 200.0)) } }, sheet)
+        Core.vconcat(all.map { m -> Mat().also { Imgproc.resize(m, it, Size(600.0, 400.0)) } }.let { it + List((6 - it.size % 6) % 6) { _ -> Mat.zeros(400, 600, CvType.CV_8UC3) } }.chunked(6).map { r -> Mat().also { Core.hconcat(r, it) } }, sheet)
         save("looks", sheet)
         for (i in all.indices) for (j in 0 until i) assertTrue("${Look.entries[i]} ${Look.entries[j]}", Core.norm(all[i], all[j], Core.NORM_L1) / all[i].total() > 5)
         val mono = all[Look.MONO.ordinal]
@@ -206,5 +206,63 @@ class ImagingTest {
         println("lines read right: $good of 22")
         assertTrue(good >= 20)
         assertTrue("HÓA ĐƠN BÁN HÀNG" in text)
+    }
+
+    @Test fun `background blurs and the subject stays sharp`() {
+        val photo = Mat().also { Imgproc.resize(sample("astronaut"), it, Size(1500.0, 1500.0), 0.0, 0.0, Imgproc.INTER_CUBIC) }
+        DepthModel(File(System.getProperty("models"), "depth.onnx").path).use { model ->
+            val start = System.nanoTime()
+            val depth = model.measure(photo)
+            val found = detector().use { it.detect(photo) }
+            val focus = Portrait.autoFocus(depth, found)
+            println("depth ${(System.nanoTime() - start) / 1_000_000} ms, focus $focus")
+            val face = Box(.36f, .13f, .5f, .32f)
+            val rocket = Box(.72f, .15f, .86f, .5f)
+            for (b in Bokeh.entries) {
+                val t = System.nanoTime()
+                val out = Portrait.render(photo, depth, PortraitSettings(1.8f, focus, b))
+                println("$b ${(System.nanoTime() - t) / 1_000_000} ms, face ${difference(photo, out, face)}, rocket ${difference(photo, out, rocket)}")
+                save("portrait_$b", out)
+                if (b != Bokeh.SOFT) assertTrue("$b face", difference(photo, out, face) < 1.5)
+                assertTrue("$b corner", difference(photo, out, Box(.9f, 0f, 1f, .08f)) < 25)
+                assertTrue("$b rocket", difference(photo, out, rocket) > 5)
+            }
+            val nearFocus = Portrait.nearnessAt(depth, .78f, .88f)
+            assertTrue("the helmet is nearest", nearFocus > focus + .2f)
+        }
+    }
+
+    private fun difference(a: Mat, b: Mat, area: Box) = area.toRect(a.cols(), a.rows()).let { Core.norm(a.submat(it), b.submat(it), Core.NORM_L1) / (it.area() * 3) }
+
+    @Test fun `night photos join with less noise and no ghosts`() {
+        val bright = Mat().also { Imgproc.resize(sample("coffee"), it, Size(1500.0, 1000.0), 0.0, 0.0, Imgproc.INTER_CUBIC) }
+        val dark = Mat().also { Core.multiply(bright, Scalar.all(.16), it) }
+        fun shot(i: Int, clean: Boolean = false): Mat {
+            val scene = dark.clone()
+            // Something bright that moves from shot to shot.
+            Imgproc.circle(scene, Point(150.0 + i * 60, 880.0), 25, Scalar(120.0, 120.0, 120.0), -1)
+            if (clean) return scene
+            val move = Imgproc.getRotationMatrix2D(Point(750.0, 500.0), .25 * (i % 3 - 1) * if (i == 0) 0 else 1, 1.0)
+            move.put(0, 2, move.get(0, 2)[0] + i * 3.0); move.put(1, 2, move.get(1, 2)[0] - i * 2.0)
+            if (i > 0) Imgproc.warpAffine(scene, scene, move, scene.size(), Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE)
+            val noise = Mat(scene.size(), CvType.CV_16SC3).also { Core.randn(it, 0.0, 9.0) }
+            Core.add(scene, noise, scene, Mat(), CvType.CV_8U)
+            return scene
+        }
+        val truth = shot(0, clean = true)
+        val first = shot(0)
+        NightStacker(first).use { stack ->
+            for (i in 1..7) assertTrue("shot $i", stack.add(shot(i)))
+            val merged = stack.merge()
+            val still = Box(.3f, .05f, .9f, .7f)
+            println("night psnr one ${psnr(truth, first, still)} joined ${psnr(truth, merged, still)}")
+            assertTrue(psnr(truth, merged, still) > psnr(truth, first, still) + 5)
+            // Where the bright spot was in later shots there must be no trace of it.
+            assertTrue(difference(truth, merged, Box(.26f, .85f, .4f, .91f)) < 6)
+            assertEquals(false, stack.add(Mat(first.size(), CvType.CV_8UC3).also { Core.randu(it, 0.0, 60.0) }))
+            val done = stack.finish()
+            save("night_one", ColorAdjuster.apply(first, ColorParams(exposure = 1f))); save("night_joined", done)
+            assertTrue(meanLuma(done) > meanLuma(first) * 1.7)
+        }
     }
 }

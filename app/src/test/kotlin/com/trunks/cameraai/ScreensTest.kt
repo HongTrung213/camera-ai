@@ -23,6 +23,7 @@ import com.trunks.cameraai.imaging.Corner
 import com.trunks.cameraai.imaging.Detection
 import com.trunks.cameraai.imaging.Hint
 import com.trunks.cameraai.imaging.Look
+import com.trunks.cameraai.imaging.PortraitSettings
 import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.ScanStyle
 import org.junit.Assert.assertEquals
@@ -116,7 +117,7 @@ class ScreensTest {
     @Test fun preview_shader_matches_the_photo() {
         nu.pattern.OpenCV.loadLocally()
         val photo = sample("coffee").copy(Bitmap.Config.ARGB_8888, false)
-        val look = Look.TRUE_TONE
+        val look = Look.PORTRAIT_FILM.also { require(it.vignette > 0) }
         val shader = lookShader(look, photo.width, photo.height)
         shader.setInputShader("content", android.graphics.BitmapShader(photo, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP))
         val drawn = drawOnChip(photo.width, photo.height, android.graphics.Paint().apply { this.shader = shader })
@@ -124,7 +125,7 @@ class ScreensTest {
             val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
             put(0, 0, ByteArray(px.size * 3) { i -> (px[i / 3] shr (16 - 8 * (i % 3))).toByte() })
         }
-        val expected = look.apply(rgb(photo))
+        val expected = look.preview(rgb(photo))
         val difference = org.opencv.core.Core.norm(expected, rgb(drawn), org.opencv.core.Core.NORM_L1) / (expected.total() * 3)
         println("shader difference: $difference levels")
         assertTrue("differs by $difference", difference < 2)
@@ -143,6 +144,29 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Chụp").assertIsDisplayed()
     }
 
+    @Test fun camera_portrait() {
+        var s = Settings()
+        show("camera_portrait") { CameraContent(CameraUi(mode = CameraMode.PORTRAIT, stops = stops, mm = 50f, hint = Hint.GOOD, subject = Box(.12f, .03f, .85f, .98f), task = "Đang xóa phông…"), CameraActions(settings = { s = it })) { Scene("astronaut") } }
+        rule.onNodeWithText("f/1.4").performClick()
+        assertEquals(1.4f, s.aperture)
+    }
+
+    @Test fun camera_night() = show("camera_night") {
+        CameraContent(CameraUi(mode = CameraMode.NIGHT, stops = stops, mm = 23f, burst = 3, burstOf = 8, busy = true, settings = Settings(look = Look.CINEMA_NIGHT)), CameraActions()) { Scene("coffee") }
+    }
+
+    @Test fun editor_blur() = show("editor_blur") {
+        EditorContent(EditorUi(sample("astronaut"), sample("astronaut"), portrait = PortraitSettings()), EditorActions(), startTab = 1)
+    }
+
+    @Test fun date_stamp() {
+        val photo = sample("coffee").copy(Bitmap.Config.ARGB_8888, true)
+        PhotoFinisher.stamp(photo, "26 12 23")
+        java.io.File("build/screens").mkdirs()
+        java.io.File("build/screens/stamp.png").outputStream().use { photo.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue(!photo.sameAs(sample("coffee")))
+    }
+
     @Test fun permission() = show("permission") { PermissionScreen(false, {}, {}) }
 
     @Test fun editor_color() {
@@ -155,7 +179,7 @@ class ScreensTest {
 
     @Test fun editor_sharpen() {
         val photo = sample("coffee")
-        show("editor_sharpen") { EditorContent(EditorUi(photo, photo, found = listOf(cup), blurred = setOf(cup), selected = cup, canUndo = true), EditorActions(), startTab = 1) }
+        show("editor_sharpen") { EditorContent(EditorUi(photo, photo, found = listOf(cup), blurred = setOf(cup), selected = cup, canUndo = true), EditorActions(), startTab = 2) }
         rule.onNodeWithText("Làm nét vật này (mờ)").assertIsDisplayed()
     }
 

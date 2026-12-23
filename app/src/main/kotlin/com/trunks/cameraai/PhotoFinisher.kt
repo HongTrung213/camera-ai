@@ -1,6 +1,7 @@
 package com.trunks.cameraai
 
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -20,9 +21,9 @@ enum class Shape(val label: String, val ratio: Float) {
 }
 
 /** How a photo should look when it is saved. */
-data class Finish(val shape: Shape = Shape.FOUR_THREE, val look: Look = Look.NONE, val frame: Boolean = false, val name: String = "", val mm: Int? = null) {
+data class Finish(val shape: Shape = Shape.FOUR_THREE, val look: Look = Look.NONE, val frame: Boolean = false, val stamp: Boolean = false, val name: String = "", val mm: Int? = null) {
     /** True when the camera's own file can be kept untouched. */
-    val isPlain get() = shape == Shape.FOUR_THREE && look == Look.NONE && !frame
+    val isPlain get() = shape == Shape.FOUR_THREE && look == Look.NONE && !frame && !stamp
 }
 
 object PhotoFinisher {
@@ -31,9 +32,11 @@ object PhotoFinisher {
         val shaped = cropTo(photo, finish.shape.ratio)
         val styled = finish.look.apply(shaped)
         shaped.release()
-        if (!finish.frame) return styled
+        if (!finish.frame && !finish.stamp) return styled
         val bitmap = styled.toBitmap()
         styled.release()
+        if (finish.stamp) stamp(bitmap, SimpleDateFormat("yy MM dd", Locale.ROOT).format(Date()))
+        if (!finish.frame) return bitmap.toRgbMat().also { bitmap.recycle() }
         val framed = frame(bitmap, finish.name, details(exif, finish.mm), date())
         bitmap.recycle()
         return framed.toRgbMat().also { framed.recycle() }
@@ -70,6 +73,21 @@ object PhotoFinisher {
             canvas.drawRect(x - unit * 2.4f, top + unit * 3.6f, x - unit * 2.1f, top + unit * 9.6f, Paint().apply { color = 0xFFC5E07A.toInt() })
         }
         return out
+    }
+
+    /** The glowing orange date of film cameras, burnt into the corner. */
+    fun stamp(photo: Bitmap, date: String) {
+        val size = minOf(photo.width, photo.height) / 24f
+        val text = "'$date"
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFF9A3C.toInt(); textSize = size; letterSpacing = .12f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        val x = photo.width - paint.measureText(text) - size * 1.6f
+        val y = photo.height - size * 1.5f
+        val canvas = Canvas(photo)
+        canvas.drawText(text, x, y, Paint(paint).apply { color = 0xA0FF4A10.toInt(); maskFilter = BlurMaskFilter(size * .22f, BlurMaskFilter.Blur.NORMAL) })
+        canvas.drawText(text, x, y, paint)
     }
 
     private fun date() = SimpleDateFormat("dd.MM.yyyy  HH:mm", Locale.ROOT).format(Date())

@@ -10,9 +10,13 @@ import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.exifinterface.media.ExifInterface
+import com.trunks.cameraai.imaging.Bokeh
 import com.trunks.cameraai.imaging.Corner
 import com.trunks.cameraai.imaging.DocumentScanner
 import com.trunks.cameraai.imaging.Look
+import com.trunks.cameraai.imaging.NightStacker
+import com.trunks.cameraai.imaging.Portrait
+import com.trunks.cameraai.imaging.PortraitSettings
 import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.ScanStyle
 import com.trunks.cameraai.imaging.Sharpness
@@ -26,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.opencv.core.Mat
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 sealed interface Screen {
@@ -35,7 +40,7 @@ sealed interface Screen {
 }
 
 enum class CameraMode {
-    PHOTO, MANUAL, DOCUMENT, CARD;
+    PHOTO, PORTRAIT, NIGHT, MANUAL, DOCUMENT, CARD;
 
     val isScan get() = this == DOCUMENT || this == CARD
 }
@@ -45,6 +50,7 @@ data class Settings(
     val autoSharpen: Boolean = true, val coach: Boolean = true, val grid: Boolean = true, val histogram: Boolean = false,
     val peaks: Boolean = true, val autoScan: Boolean = true, val frame: Boolean = false, val frameName: String = "",
     val shape: Shape = Shape.FOUR_THREE, val look: Look = Look.NONE,
+    val stamp: Boolean = false, val raw: Boolean = false, val aperture: Float = 2f, val bokeh: Bokeh = Bokeh.ROUND,
 )
 
 /** [turns] is in clockwise quarter turns. A card has its two sides printed together on one sheet. */
@@ -93,6 +99,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             putBoolean("histogram", next.histogram); putBoolean("peaks", next.peaks); putBoolean("autoScan", next.autoScan)
             putBoolean("frame", next.frame); putString("frameName", next.frameName)
             putString("shape", next.shape.name); putString("look", next.look.name)
+            putBoolean("stamp", next.stamp); putBoolean("raw", next.raw); putFloat("aperture", next.aperture); putString("bokeh", next.bokeh.name)
         }
     }
 
@@ -104,6 +111,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             store.getBoolean("frame", d.frame), store.getString("frameName", null) ?: d.frameName,
             Shape.entries.find { it.name == store.getString("shape", null) } ?: d.shape,
             Look.entries.find { it.name == store.getString("look", null) } ?: d.look,
+            store.getBoolean("stamp", d.stamp), store.getBoolean("raw", d.raw), store.getFloat("aperture", d.aperture),
+            Bokeh.entries.find { it.name == store.getString("bokeh", null) } ?: d.bokeh,
         )
     }
 
@@ -114,27 +123,30 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             ?: android.os.Build.MODEL
     }
 
-    fun newShotFile(): File =
-        File.createTempFile(if (mode.value.isScan) "page_" else "shot_", ".jpg", getApplication<Application>().cacheDir)
+    fun newShotFile(ending: String = ".jpg"): File =
+        File.createTempFile(if (mode.value.isScan) "page_" else "shot_", ending, getApplication<Application>().cacheDir)
 
     /**
      * Saves the photo with the chosen shape, look and frame, or untouched when none is chosen. When something in it is
      * blurred, a sharpened copy is saved next to it.
      */
-    fun photoTaken(file: File, finish: Finish) = background(R.string.save_failed) {
+    fun photoTaken(file: File, raw: File?, finish: Finish) = background(R.string.save_failed) {
+        if (raw != null) {
+            // The JPEG must survive even when the raw file cannot be stored.
+            try {
+                if (raw.length() > 0) media.saveRaw(raw) else message.value = Message(R.string.raw_failed)
+            } catch (e: IOException) {
+                Log.e(TAG, "save raw", e)
+                message.value = Message(R.string.raw_failed)
+            } finally {
+                raw.delete()
+            }
+        }
         val exif = ExifInterface(file)
         val photo = media.load(file)
         try {
-            fun save(picture: Mat, suffix: String): LastShot {
-                val done = PhotoFinisher.finish(picture, finish, exif)
-                val uri = media.savePhoto(done, suffix)
-                val shot = LastShot(uri, done.thumbnail())
-                done.release()
-                // The picture is safe already; losing these details is not worth an error.
-                runCatching { media.copyDetails(exif, uri) }.onFailure { Log.w(TAG, "copy details", it) }
-                return shot
-            }
-            val first = if (finish.isPlain) LastShot(media.savePhoto { out -> file.inputStream().use { it.copyTo(out) } }, photo.thumbnail()) else save(photo, "")
+            fun save(picture: Mat, suffix: String) = save(picture, finish, exif, suffix)
+            val first = if (finish.isPlain) keep(file, photo) else save(photo, "")
             file.delete()
             _lastShot.value = first
             if (!_settings.value.autoSharpen) return@background
@@ -163,6 +175,78 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
         } finally {
             photo.release()
+        }
+    }
+
+    /** Saves the camera's file as it is. */
+    private fun keep(file: File, photo: Mat, suffix: String = "") =
+        LastShot(media.savePhoto(suffix) { out -> file.inputStream().use { it.copyTo(out) } }, photo.thumbnail())
+
+    private fun save(picture: Mat, finish: Finish, exif: ExifInterface, suffix: String): LastShot {
+        val done = PhotoFinisher.finish(picture, finish, exif)
+        val uri = media.savePhoto(done, suffix)
+        val shot = LastShot(uri, done.thumbnail())
+        done.release()
+        // The picture is safe already; losing these details is not worth an error.
+        runCatching { media.copyDetails(exif, uri) }.onFailure { Log.w(TAG, "copy details", it) }
+        return shot
+    }
+
+    /** What is being worked on after a portrait or night photo, or null. */
+    val task = MutableStateFlow<Message?>(null)
+
+    /** Saves the untouched photo first, then one with the background blurred. */
+    fun portraitTaken(file: File, finish: Finish, aperture: Float, bokeh: Bokeh) = background(R.string.save_failed) {
+        val exif = ExifInterface(file)
+        val photo = media.load(file)
+        try {
+            _lastShot.value = keep(file, photo, ORIGINAL)
+            file.delete()
+            task.value = Message(R.string.blurring)
+            val depth = engine.depth(photo)
+            val small = shrink(photo, Media.PREVIEW_SIDE)
+            val focus = Portrait.autoFocus(depth, engine.detect(small))
+            small.release()
+            val done = Portrait.render(photo, depth, PortraitSettings(aperture, focus, bokeh))
+            depth.release()
+            _lastShot.value = save(done, finish, exif, PORTRAIT)
+            done.release()
+        } finally {
+            task.value = null
+            photo.release()
+        }
+    }
+
+    /** Joins the photos of one night shot. The files are deleted. */
+    fun nightTaken(files: List<File>, finish: Finish) = background(R.string.save_failed) {
+        task.value = Message(R.string.joining)
+        try {
+            val exif = ExifInterface(files.first())
+            val first = media.load(files.first())
+            val done = NightStacker(first).use { stack ->
+                first.release()
+                for (file in files.drop(1)) {
+                    val next = media.load(file)
+                    if (next.size() == stack.size) stack.add(next)
+                    next.release()
+                }
+                Log.i(TAG, "night: joined ${stack.used} of ${files.size}")
+                stack.finish()
+            }
+            _lastShot.value = save(done, finish, exif, NIGHT)
+            done.release()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "join night photos", e)
+            // The moment is gone, so at least keep one of the photos.
+            val photo = media.load(files.first())
+            _lastShot.value = keep(files.first(), photo)
+            photo.release()
+            message.value = Message(R.string.night_failed)
+        } finally {
+            task.value = null
+            files.forEach { it.delete() }
         }
     }
 
@@ -230,5 +314,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     companion object {
         const val TAG = "CameraAI"
         const val SHARP = "_net"
+        const val ORIGINAL = "_goc"
+        const val PORTRAIT = "_chandung"
+        const val NIGHT = "_dem"
     }
 }

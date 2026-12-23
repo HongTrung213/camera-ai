@@ -3,6 +3,7 @@ package com.trunks.cameraai
 import android.content.Context
 import com.trunks.cameraai.imaging.Box
 import com.trunks.cameraai.imaging.DeblurModel
+import com.trunks.cameraai.imaging.DepthModel
 import com.trunks.cameraai.imaging.Detection
 import com.trunks.cameraai.imaging.ObjectDetector
 import com.trunks.cameraai.imaging.Sharpener
@@ -20,7 +21,8 @@ import java.io.File
 /** The AI models that ship inside the app. */
 class Engine(private val context: Context) {
     private var detector: ObjectDetector? = null
-    private val deblurLock = Mutex()
+    /** One large network at a time, or the phone may run out of memory. */
+    private val heavyLock = Mutex()
 
     @Synchronized
     fun detect(rgb: Mat): List<Detection> {
@@ -30,9 +32,9 @@ class Engine(private val context: Context) {
 
     /** Loads the network only while it is needed, because it takes a lot of memory. */
     suspend fun sharpen(rgb: Mat, area: Box?, onProgress: (Float) -> Unit): Mat = withContext(Dispatchers.Default) {
-        deblurLock.withLock {
+        heavyLock.withLock {
             val scope = currentCoroutineContext()
-            DeblurModel(modelFile().path).use { model ->
+            DeblurModel(unpack("deblur.onnx").path).use { model ->
                 val done = Sharpener(model, model.tileSize).sharpen(rgb, area ?: WHOLE) { onProgress(it); scope.isActive }
                 scope.ensureActive()
                 checkNotNull(done)
@@ -57,15 +59,19 @@ class Engine(private val context: Context) {
         }
     }
 
-    /** ONNX Runtime maps the network from a file, so it is unpacked once per app version. */
-    private fun modelFile(): File {
+    /** How near everything in the photo is; see [DepthModel.measure]. */
+    suspend fun depth(rgb: Mat): Mat = withContext(Dispatchers.Default) { heavyLock.withLock { DepthModel(unpack("depth.onnx").path).use { it.measure(rgb) } } }
+
+    /** ONNX Runtime maps a network from a file, so each is unpacked once per app version. */
+    private fun unpack(name: String): File {
         val version = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
-        val file = File(context.noBackupFilesDir, "deblur_$version.onnx")
+        val stem = name.substringBefore('.')
+        val file = File(context.noBackupFilesDir, "${stem}_$version.onnx")
         if (!file.exists()) {
-            context.noBackupFilesDir.listFiles { f -> f.name.startsWith("deblur_") }?.forEach { it.delete() }
-            val part = File(context.noBackupFilesDir, "deblur.part")
-            context.assets.open("deblur.onnx").use { from -> part.outputStream().use { from.copyTo(it) } }
-            check(part.renameTo(file)) { "could not unpack the network" }
+            context.noBackupFilesDir.listFiles { f -> f.name.startsWith("${stem}_") }?.forEach { it.delete() }
+            val part = File(context.noBackupFilesDir, "$stem.part")
+            context.assets.open(name).use { from -> part.outputStream().use { from.copyTo(it) } }
+            check(part.renameTo(file)) { "could not unpack $name" }
         }
         return file
     }

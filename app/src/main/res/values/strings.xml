@@ -134,4 +134,34 @@
     <string name="mark_why">In mờ trên mọi trang khi lưu, ví dụ: Chỉ dùng để mở tài khoản</string>
     <string name="mark_text">Nội dung</string>
     <string name="add_from_photos">Từ ảnh</string>
+
+    <string name="mode_portrait">Chân dung</string>
+    <string name="mode_night">Đêm</string>
+    <string name="night_hold">Giữ chắc máy… %1$d/%2$d</string>
+    <string name="joining">Đang ghép ảnh đêm…</string>
+    <string name="blurring">Đang xóa phông…</string>
+    <string name="bokeh_round">Tròn</string>
+    <string name="bokeh_swirl">Xoáy</string>
+    <string name="bokeh_soft">Mềm</string>
+    <string name="bokeh_hexagon">Lục giác</string>
+    <string name="look_dslr">DSLR chuẩn</string>
+    <string name="look_dslr_portrait">DSLR chân dung</string>
+    <string name="look_ccd">CCD đời đầu</string>
+    <string name="look_portrait_film">Phim chân dung</string>
+    <string name="look_gold_film">Phim vàng</string>
+    <string name="look_slide_film">Phim dương bản</string>
+    <string name="look_cinema">Điện ảnh đêm</string>
+    <string name="look_instant">Ảnh lấy liền</string>
+    <string name="set_frame">Khung thông số</string>
+    <string name="set_frame_why">Dải trắng ghi tên máy, tiêu cự, khẩu độ, tốc độ và ISO</string>
+    <string name="set_stamp">Dấu ngày kiểu máy phim</string>
+    <string name="set_stamp_why">In ngày màu cam ở góc ảnh</string>
+    <string name="tab_blur">Xóa phông</string>
+    <string name="blur_why">Làm mờ mọi thứ ngoài chủ thể. Dùng được cho người, đồ vật và ảnh có sẵn.</string>
+    <string name="blur_start">Xóa phông</string>
+    <string name="blur_focus">Chạm vào ảnh để chọn điểm nét</string>
+    <string name="blur_off">Bỏ xóa phông</string>
+    <string name="blur_failed">Không xóa phông được ảnh này</string>
+    <string name="raw_failed">Không lưu được tệp RAW, chỉ có ảnh JPEG</string>
+    <string name="night_failed">Không ghép được, đã giữ lại một ảnh</string>
 </resources>

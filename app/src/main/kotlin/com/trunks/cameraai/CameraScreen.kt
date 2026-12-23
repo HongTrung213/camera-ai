@@ -68,6 +68,7 @@ import com.trunks.cameraai.imaging.SteadyTrigger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -123,7 +124,11 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     var timer by rememberSaveable { mutableIntStateOf(0) }
     var countdown by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    /** Number of the photo being taken in a night burst, or 0. */
+    var burst by remember { mutableIntStateOf(0) }
     var manual by remember { mutableStateOf(Manual()) }
+    /** Counts how often the camera was opened, because its settings start afresh each time. */
+    var opened by remember { mutableIntStateOf(0) }
     var focusSpot by remember { mutableStateOf<Offset?>(null) }
     /** Full-frame equivalent focal length on screen; 0 until the lenses are known. */
     var mm by rememberSaveable { mutableFloatStateOf(0f) }
@@ -136,6 +141,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     val controller = remember { CameraController(context, view, worker) }
     val lenses by controller.lenses.collectAsStateWithLifecycle()
     val abilities by controller.abilities.collectAsStateWithLifecycle()
+    val rawAble by controller.rawAble.collectAsStateWithLifecycle()
+    val task by model.task.collectAsStateWithLifecycle()
     val reading by controller.reading.collectAsStateWithLifecycle()
     DisposableEffect(Unit) { onDispose { worker.shutdown() } }
     LifecycleResumeEffect(Unit) { motion.start(); onPauseOrDispose { motion.stop() } }
@@ -146,40 +153,67 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
         if (choice.cameraId == cameraId) controller.zoom(choice.zoom) else cameraId = choice.cameraId
     }
 
-    fun shoot() {
-        if (busy) return
-        busy = true
+    suspend fun take() {
+        val shotMode = mode
         // Papers are read from above, where the phone has no clear "up".
-        controller.capture.targetRotation = when (if (mode.isScan) 0 else motion.quarterTurns) {
+        controller.capture?.targetRotation = when (if (shotMode.isScan) 0 else motion.quarterTurns) {
             1 -> Surface.ROTATION_270
             2 -> Surface.ROTATION_180
             3 -> Surface.ROTATION_90
             else -> Surface.ROTATION_0
         }
-        val file = model.newShotFile()
-        val shotMode = mode
-        val finish = Finish(settings.shape, settings.look, settings.frame, settings.frameName, mm.takeIf { it > 0 && !front }?.roundToInt())
-        controller.capture.takePicture(
-            ImageCapture.OutputFileOptions.Builder(file).build(), ContextCompat.getMainExecutor(context),
-            object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(result: ImageCapture.OutputFileResults) {
-                    busy = false
-                    if (shotMode.isScan) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        model.pageTaken(file, shotMode == CameraMode.CARD, stay = shotMode == CameraMode.DOCUMENT && settings.autoScan)
-                    } else {
-                        model.photoTaken(file, finish)
+        val finish = Finish(settings.shape, settings.look, settings.frame, settings.stamp, settings.frameName, mm.takeIf { it > 0 && !front }?.roundToInt())
+        val files = ArrayList<File>()
+        val raw = if (shotMode == CameraMode.MANUAL && settings.raw && rawAble == true) model.newShotFile(".dng") else null
+        try {
+            if (shotMode == CameraMode.NIGHT) {
+                for (i in 1..NIGHT_SHOTS) {
+                    burst = i
+                    val file = model.newShotFile()
+                    try {
+                        controller.take(file, null)
+                    } catch (e: ImageCaptureException) {
+                        file.delete()
+                        if (files.size < 2) throw e
+                        break // enough photos to work with
                     }
+                    files += file
                 }
+            } else {
+                model.newShotFile().let { files += it; controller.take(it, raw) }
+            }
+        } catch (e: Exception) {
+            (files + listOfNotNull(raw)).forEach { it.delete() }
+            throw e
+        } finally {
+            burst = 0
+        }
+        when (shotMode) {
+            CameraMode.NIGHT -> model.nightTaken(files, finish)
+            CameraMode.PORTRAIT -> model.portraitTaken(files[0], finish, settings.aperture, settings.bokeh)
+            CameraMode.PHOTO, CameraMode.MANUAL -> model.photoTaken(files[0], raw, finish)
+            CameraMode.DOCUMENT, CameraMode.CARD -> {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                model.pageTaken(files[0], shotMode == CameraMode.CARD, stay = shotMode == CameraMode.DOCUMENT && settings.autoScan)
+            }
+        }
+    }
 
-                override fun onError(e: ImageCaptureException) {
-                    Log.e(AppModel.TAG, "take picture", e)
-                    busy = false
-                    file.delete()
-                    model.message.value = Message(R.string.capture_failed)
-                }
-            },
-        )
+    fun shoot() {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                take()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(AppModel.TAG, "take picture", e)
+                model.message.value = Message(R.string.capture_failed)
+            } finally {
+                busy = false
+            }
+        }
     }
     val shootNow by rememberUpdatedState(::shoot)
     val manualNow by rememberUpdatedState(manual)
@@ -194,7 +228,12 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             Log.e(AppModel.TAG, "list lenses", e) // the default camera still works
         }
     }
-    LaunchedEffect(front, cameraId) {
+    val kind = when {
+        mode == CameraMode.NIGHT -> ShotKind.FAST
+        mode == CameraMode.MANUAL && settings.raw -> ShotKind.RAW
+        else -> ShotKind.BEST
+    }
+    LaunchedEffect(front, cameraId, kind) {
         val stabilizer = HintStabilizer()
         val trigger = SteadyTrigger()
         val main = ContextCompat.getMainExecutor(context)
@@ -215,7 +254,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             onAssist = { frame -> main.execute { live = live.copy(histogram = frame.histogram, peaks = frame.peaks) } },
         )
         try {
-            controller.open(owner, front, cameraId, analyzer)
+            controller.open(owner, front, cameraId, kind, analyzer)
+            opened++
             if (!front && mm > 0) Optics.choose(controller.lenses.value.filter { it.cameraId == cameraId }, mm)?.let { controller.zoom(it.zoom) }
         } catch (e: CancellationException) {
             throw e
@@ -228,8 +268,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     LaunchedEffect(lenses) { if (mm == 0f) lenses.maxByOrNull { it.nativeMm.size }?.let { mm = it.mainMm; cameraId = it.cameraId } }
     LaunchedEffect(manual, mode) { controller.apply(if (mode == CameraMode.MANUAL) manual else Manual()) }
     // A flash needs the phone to work out the exposure itself.
-    val canFlash = !(mode == CameraMode.MANUAL && manual.fixesExposure)
-    LaunchedEffect(flash, canFlash) { controller.capture.flashMode = if (flash && canFlash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF }
+    val canFlash = !(mode == CameraMode.MANUAL && manual.fixesExposure) && mode != CameraMode.NIGHT
+    LaunchedEffect(flash, canFlash, opened) { controller.capture?.flashMode = if (flash && canFlash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF }
     LaunchedEffect(live.hint) { if (settings.coach && live.hint == Hint.GOOD && live.subject != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     LaunchedEffect(message) { if (message != null) { delay(3500); model.message.value = null } }
     LaunchedEffect(focusSpot) { if (focusSpot != null) { delay(1500); focusSpot = null } }
@@ -243,6 +283,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             mode = mode, settings = settings, flash = flash, timer = timer, countdown = countdown, busy = busy, lastShot = lastShot,
             pageCount = pages.size, cardSide = pages.count { it.card } % 2,
             stops = if (front) emptyList() else Optics.stops(lenses), mm = mm, manual = manual, abilities = abilities, reading = reading,
+            rawAble = rawAble, burst = burst, burstOf = NIGHT_SHOTS, task = task?.let { stringResource(it.text, *it.args) },
             focusSpot = focusSpot, message = message?.let { stringResource(it.text, *it.args) },
         ),
         CameraActions(
@@ -285,6 +326,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     }
 }
 
+private const val NIGHT_SHOTS = 8
+
 /** Phones before Android 13 can not run the shader; there the look appears only on the saved photo. */
 val canPreviewLooks get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
@@ -301,7 +344,8 @@ internal fun lookShader(look: Look, width: Int, height: Int): RuntimeShader {
     return RuntimeShader(Look.SHADER).apply {
         setInputShader("table", BitmapShader(table, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
         setFloatUniform("size", width.toFloat(), height.toFloat())
-        setFloatUniform("saturation", look.saturation)
+        // The shader language stores a matrix column by column.
+        setFloatUniform("mixer", FloatArray(9) { look.mix[it % 3 * 3 + it / 3] })
         setFloatUniform("vignette", look.vignette)
     }
 }
