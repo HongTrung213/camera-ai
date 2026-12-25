@@ -28,25 +28,19 @@ internal fun DrawScope.corners(area: Rect, color: Color, longest: Float) {
     }
 }
 
-/**
- * Leads to a better framing: it is shown as a bright window in the picture, with a dot in its middle to bring into the
- * ring in the middle of the screen.
- */
+/** Leads to a better framing with two marks and nothing else: the dot has to come into the ring. */
 internal fun DrawScope.wayTo(target: Box, inside: Rect, centred: Boolean, accent: Color) = clipRect(inside.left, inside.top, inside.right, inside.bottom) {
-    val window = rect(target)
-    val round = CornerRadius(10.dp.toPx())
-    drawPath(Path().apply { fillType = PathFillType.EvenOdd; addRect(inside); addRoundRect(RoundRect(window, round)) }, Color(0x66000000))
-    corners(window, if (centred) Confirm else accent, 28.dp.toPx())
-    val ring = 19.dp.toPx()
+    val ring = 22.dp.toPx()
     val middle = inside.center
-    val edge = 16.dp.toPx()
-    val dot = Offset(window.center.x.coerceIn(inside.left + edge, inside.right - edge), window.center.y.coerceIn(inside.top + edge, inside.bottom - edge))
+    val edge = 18.dp.toPx()
+    val aim = rect(target).center
+    val dot = Offset(aim.x.coerceIn(inside.left + edge, inside.right - edge), aim.y.coerceIn(inside.top + edge, inside.bottom - edge))
     val gap = dot - middle
-    if (gap.getDistance() > ring) {
-        val from = middle + gap / gap.getDistance() * ring
-        for ((color, width) in listOf(Color(0x66000000) to 5.dp, Color(0xCCFFFFFF) to 2.dp)) drawLine(color, from, dot, width.toPx(), StrokeCap.Round)
+    if (gap.getDistance() > ring + 12.dp.toPx()) {
+        val way = gap / gap.getDistance()
+        for ((color, width) in listOf(Color(0x66000000) to 5.dp, Color(0xCCFFFFFF) to 2.dp)) drawLine(color, middle + way * ring, dot - way * 12.dp.toPx(), width.toPx(), StrokeCap.Round)
     }
-    for ((color, width) in listOf(Color(0x66000000) to 5.dp, (if (centred) Confirm else Color.White) to 2.5.dp)) drawCircle(color, ring, middle, style = Stroke(width.toPx()))
-    drawCircle(Color(0x80000000), 10.dp.toPx(), dot)
-    drawCircle(if (centred) Confirm else accent, 8.dp.toPx(), dot)
+    for ((color, width) in listOf(Color(0x66000000) to 6.dp, (if (centred) Confirm else Color.White) to 3.dp)) drawCircle(color, ring, middle, style = Stroke(width.toPx()))
+    drawCircle(Color(0x80000000), 14.dp.toPx(), dot)
+    drawCircle(if (centred) Confirm else accent, 12.dp.toPx(), dot)
 }

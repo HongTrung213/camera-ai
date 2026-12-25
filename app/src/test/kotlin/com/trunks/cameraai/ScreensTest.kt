@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -29,6 +31,7 @@ import com.trunks.cameraai.imaging.ColorAdvice
 import com.trunks.cameraai.imaging.ColorParams
 import com.trunks.cameraai.imaging.Corner
 import com.trunks.cameraai.imaging.Detection
+import com.trunks.cameraai.imaging.Better
 import com.trunks.cameraai.imaging.Direction
 import com.trunks.cameraai.imaging.Stage
 import com.trunks.cameraai.imaging.Hint
@@ -125,42 +128,41 @@ class ScreensTest {
     private fun way(to: Box) = Direction(Stage.GUIDING, Hint.PAN_RIGHT, to, listOf(to, to, to), 0, 1, 1 / to.width, false)
 
     private val poses by lazy { com.trunks.cameraai.imaging.PoseShape.parse(java.io.File("src/main/assets/poses.txt").readText()).associateBy { it.id } }
+    private val pictures by lazy { poses.keys.associateWith { BitmapFactory.decodeFile("src/main/assets/poses/$it.webp") } }
     private fun coach(pose: String, flipped: Boolean = false) = Ideas.ALL.first { it.pose == pose }.let { IdeaCoach(it, poses.getValue(it.pose), flipped) }
-    private fun ai(place: Place? = null) = CameraUi(mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.SEARCHING, place = place, poses = poses, thumbs = thumbs("coffee"), color = ColorAdvice(SceneKind.FOOD, ColorParams(exposure = .2f), Look.WARM_FILM))
+    private fun ai(place: Place? = null) = CameraUi(mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.SEARCHING, place = place, pictures = pictures, thumbs = thumbs("coffee"), color = ColorAdvice(SceneKind.FOOD, ColorParams(exposure = .2f), Look.WARM_FILM))
 
     @Test fun ai_offers_poses() {
         var picked: Idea? = null
         show("ai_poses") { CameraContent(ai(Place.CAFE), CameraActions(idea = { picked = it })) { Scene("coffee") } }
-        rule.onNodeWithText("Quán, bàn ăn").assertIsDisplayed()
         rule.onNodeWithText("Chống cằm").performClick()
         assertEquals("chin", picked?.pose)
     }
 
+    @Test fun ai_switches() {
+        var now = Settings()
+        show("ai_off") { CameraContent(ai(Place.CAFE).copy(settings = Settings(aiPoses = false)), CameraActions(settings = { now = it })) { Scene("coffee") } }
+        rule.onNodeWithText("Đang tắt gợi ý dáng. Gạt công tắc cạnh chữ Dáng để bật.").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Gợi ý dáng").assertIsOff().performClick()
+        assertTrue(now.aiPoses)
+        rule.onNodeWithContentDescription("Gợi ý góc").assertIsOn().performClick()
+        assertTrue(!now.aiAngles)
+    }
+
     @Test fun ai_leads_to_a_pose() {
-        val steps = linkedMapOf(Step.PEOPLE to true, Step.HEIGHT to false, Step.DISTANCE to false, Step.PLACE to true, Step.POSE to false)
-        show("ai_lower") {
-            CameraContent(ai(Place.STREET).copy(idea = coach("hip"), people = 1, coaching = Coaching(steps, Say.LOWER, 0f, Standpoint(.93f, 1.8f), .4f)), CameraActions()) { Scene("astronaut") }
-        }
+        show("ai_lower") { CameraContent(ai(Place.STREET).copy(idea = coach("walk"), people = 1, coaching = Coaching(emptyMap(), Say.LOWER, 0f, Standpoint(.93f, 1.8f), .4f)), CameraActions()) { Scene("astronaut") } }
         rule.onNodeWithText("Hạ máy xuống ngang hông").assertIsDisplayed()
     }
 
     @Test fun ai_proposes_a_pose() {
         var next = 0
-        val steps = linkedMapOf(Step.PEOPLE to true, Step.HEIGHT to false, Step.DISTANCE to false, Step.PLACE to true, Step.POSE to false)
-        val order = Ideas.suggest(Place.STREET, 1, false).let { all -> all.filter { it.pose == "collar" } + all.filter { it.pose != "collar" } }
+        val order = Ideas.suggest(Place.WALL, 1, false).let { all -> all.filter { it.pose == "wall" } + all.filter { it.pose != "wall" } }
         show("ai_offer") {
-            CameraContent(ai(Place.STREET).copy(idea = coach("collar"), offered = true, order = order, people = 1, coaching = Coaching(steps, Say.STEP_BACK, 1f, Standpoint(.93f, 1.8f), .4f)), CameraActions(nextPose = { next++ }), startTab = AiTab.ANGLES) { Scene("astronaut") }
+            CameraContent(ai(Place.WALL).copy(idea = coach("wall"), offered = true, order = order, people = 1, coaching = Coaching(emptyMap(), Say.STEP_BACK, 1f, Standpoint(.93f, 1.8f), .4f)), CameraActions(nextPose = { next++ }), startTab = AiTab.ANGLES) { Scene("astronaut") }
         }
-        rule.onNodeWithText("Thấy 1 người. Hợp dáng: Chỉnh cổ áo").assertIsDisplayed()
+        rule.onNodeWithText("Bức tường, hợp dáng: Dựa tường").assertIsDisplayed()
         rule.onNodeWithText("Dáng khác").performClick()
         assertEquals(1, next)
-    }
-
-    @Test fun ai_proposes_an_angle() {
-        val view = PickedAngle(SkillId.FOOD, 0)
-        val lesson = SkillCoach.teach(view.way.goal, com.trunks.cameraai.imaging.Scene(listOf(cup), 1f, 120.0, 0f, -10f))
-        show("ai_offer_way") { CameraContent(ai(Place.CAFE).copy(angle = view, offered = true, lesson = lesson, hint = lesson.hint, subject = cup.box), CameraActions()) { Scene("coffee") } }
-        rule.onNodeWithText("Chưa thấy người. Hợp góc: 45°").assertIsDisplayed()
     }
 
     @Test fun ai_three() = show("ai_three") { CameraContent(ai(Place.HOME).copy(idea = coach("three"), offered = true, people = 3), CameraActions()) { Scene("coffee") } }
@@ -168,26 +170,43 @@ class ScreensTest {
 
     @Test fun ai_asks_for_a_lens() {
         var used = 0
-        val steps = linkedMapOf(Step.PEOPLE to true, Step.HEIGHT to true, Step.DISTANCE to false, Step.PLACE to true, Step.POSE to true)
-        show("ai_lens") {
-            CameraContent(ai(Place.CAFE).copy(idea = coach("cup", true), people = 1, coaching = Coaching(steps, Say.USE_LENS, 47f, Standpoint(.9f, 1.8f), .8f)), CameraActions(focal = { used = it })) { Scene("coffee") }
-        }
+        show("ai_lens") { CameraContent(ai(Place.CAFE).copy(idea = coach("table", true), people = 1, coaching = Coaching(emptyMap(), Say.USE_LENS, 47f, Standpoint(.9f, 1.8f), .8f)), CameraActions(focal = { used = it })) { Scene("coffee") } }
         rule.onNodeWithText("Chạm để dùng 50 mm").performClick()
         assertEquals(50, used)
     }
 
     @Test fun ai_pair_is_ready() {
-        val steps = Step.entries.associateWith { true }
-        show("ai_pair") { CameraContent(ai(Place.SEA).copy(idea = coach("face2"), people = 2, settings = Settings(shape = Shape.FULL), coaching = Coaching(steps, Say.READY)), CameraActions()) { Scene("coffee") } }
+        show("ai_pair") { CameraContent(ai(Place.SEA).copy(idea = coach("hold2"), people = 2, settings = Settings(shape = Shape.FULL), coaching = Coaching(emptyMap(), Say.READY)), CameraActions()) { Scene("coffee") } }
         rule.onNodeWithText("Góc đẹp rồi, bấm chụp").assertIsDisplayed()
     }
 
     @Test fun ai_sideways() = show("ai_sideways") { CameraContent(ai(Place.GRASS).copy(idea = coach("walk"), turns = 1), CameraActions()) { Scene("coffee") } }
 
-    @Test fun ai_angles() {
-        val view = PickedAngle(SkillId.FOOD, 0)
-        val lesson = SkillCoach.teach(view.way.goal, com.trunks.cameraai.imaging.Scene(listOf(cup), 1f, 120.0, 0f, -10f))
-        show("ai_angles") { CameraContent(ai(Place.CAFE).copy(angle = view, lesson = lesson, hint = lesson.hint, subject = cup.box), CameraActions(), startTab = AiTab.ANGLES) { Scene("coffee") } }
+    /** Framings as the app would find them in the picture of the coffee. */
+    private val framings = listOf(Box(.1f, 0f, .86f, .76f) to Better.CENTRED, Box(.24f, .02f, .92f, .7f) to Better.THIRD, Box(.2f, .1f, .74f, .64f) to Better.CLOSER)
+    /** From the upright part of the photo that the screen shows. */
+    private fun frames(name: String) = sample(name).let { Bitmap.createBitmap(it, (it.width - it.height * 3 / 4) / 2, 0, it.height * 3 / 4, it.height) }.let { whole ->
+        framings.map { (box, why) -> FramePick(Bitmap.createBitmap(whole, (box.left * whole.width).toInt(), (box.top * whole.height).toInt(), (box.width * whole.width).toInt(), (box.height * whole.height).toInt()), why) }
+    }
+
+    @Test fun ai_shows_framings_first() {
+        var picked: Int? = null
+        val direction = Direction(Stage.CHOOSING, Hint.SEARCHING, null, framings.map { it.first }, -1, 1, reasons = framings.map { it.second })
+        show("ai_frames") { CameraContent(ai(Place.CAFE).copy(direction = direction, frames = frames("coffee")), CameraActions(frame = { picked = it })) { Scene("coffee") } }
+        rule.onNodeWithText("Chạm một khung nhỏ bên dưới để thử").assertIsDisplayed()
+        rule.onNodeWithText("Vào giữa").performClick()
+        assertEquals(0, picked)
+    }
+
+    @Test fun ai_leads_to_a_framing() {
+        val box = Box(.3f, .22f, .98f, .9f)
+        show("ai_way") { CameraContent(ai(Place.CAFE).copy(hint = Hint.PAN_RIGHT, direction = way(box).copy(chosen = 1), frames = frames("coffee")), CameraActions()) { Scene("coffee") } }
+        rule.onNodeWithText("Đưa chấm cam vào vòng tròn").assertIsDisplayed()
+    }
+
+    @Test fun ai_framing_is_reached() {
+        show("ai_reached") { CameraContent(ai(Place.CAFE).copy(hint = Hint.GOOD, tilt = 0f, direction = Direction(Stage.READY, Hint.GOOD, arrived = true)), CameraActions(), startTab = AiTab.ANGLES) { Scene("coffee") } }
+        rule.onNodeWithText("Đúng khung rồi, bấm chụp").assertIsDisplayed()
     }
 
     @Test fun ai_colors_wait_for_a_tap() {
@@ -199,7 +218,7 @@ class ScreensTest {
 
     @Test fun ai_does_nothing_by_itself() = Settings().let { assertTrue(!it.aiAuto && !it.aiFrame && !it.aiShutter) }
 
-    @Test @Config(qualifiers = "vi-w360dp-h640dp-xhdpi") fun small_ai() = show("small_ai") { CameraContent(ai(Place.TEMPLE).copy(idea = coach("stepup"), coaching = Coaching(linkedMapOf(Step.PEOPLE to true, Step.HEIGHT to true, Step.DISTANCE to true, Step.PLACE to true, Step.POSE to false), Say.COPY_POSE)), CameraActions()) { Scene("astronaut") } }
+    @Test @Config(qualifiers = "vi-w360dp-h640dp-xhdpi") fun small_ai() = show("small_ai") { CameraContent(ai(Place.TEMPLE).copy(idea = coach("steps"), coaching = Coaching(emptyMap(), Say.COPY_POSE)), CameraActions()) { Scene("astronaut") } }
 
     @Test fun ai_options() {
         show("ai_options") { AiOptions(Settings(), null, {}) {} }

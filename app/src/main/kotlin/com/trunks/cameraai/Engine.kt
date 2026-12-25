@@ -1,6 +1,8 @@
 package com.trunks.cameraai
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import com.trunks.cameraai.imaging.Body
 import com.trunks.cameraai.imaging.BodyReader
 import com.trunks.cameraai.imaging.Box
@@ -57,8 +59,10 @@ class Engine(private val context: Context) {
     @Synchronized
     fun place(rgb: Mat): FloatArray = (places ?: PlaceReader(asset("place.onnx"), asset("place_words.bin")).also { places = it }).read(rgb)
 
-    /** The drawn poses by name. */
+    /** The outlines of the poses by name. */
     val poses: Map<String, PoseShape> by lazy { PoseShape.parse(asset("poses.txt").decodeToString()).associateBy { it.id } }
+    /** Somebody in each of the poses, without a face. */
+    val posePictures: Map<String, Bitmap> by lazy { poses.keys.associateWith { name -> asset("poses/$name.webp").let { BitmapFactory.decodeByteArray(it, 0, it.size) } } }
 
     private fun asset(name: String) = context.assets.open(name).use { it.readBytes() }
 

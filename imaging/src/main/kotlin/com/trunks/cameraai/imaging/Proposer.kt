@@ -11,27 +11,14 @@ enum class Crowd {
  * What the picture shows at the moment.
  *
  * @param bodies the largest people first
- * @param pitch where the camera points, 0 is level
- * @param skill the kind of picture it looks like
  */
-class Glance(
-    val place: Place?, val people: Int, val bodies: List<Body> = emptyList(), val aspect: Float = .75f, val pitch: Float? = null, val front: Boolean = false,
-    val skill: SkillId? = null, val found: List<Detection> = emptyList(),
-)
+class Glance(val place: Place?, val people: Int, val bodies: List<Body> = emptyList(), val aspect: Float = .75f, val front: Boolean = false)
 
-/** What to do now: strike a pose, or without people hold the camera in one of the ways of a skill. */
-sealed interface Proposal {
-    /** @param order the other poses for the same people and place, the best first */
-    data class Pose(val idea: Idea, val order: List<Idea>) : Proposal
-    data class Way(val id: SkillId, val number: Int) : Proposal
-}
+/** @param order the other poses for the same people and place, the best first */
+data class Proposal(val idea: Idea, val order: List<Idea>)
 
-/**
- * Picks a pose or an angle as soon as it is clear what is in front of the camera, and holds on to it until that changes.
- *
- * @param goals the ways of taking each kind of picture
- */
-class Proposer(private val shapes: Map<String, PoseShape>, private val goals: (SkillId) -> List<Goal>) {
+/** Picks a pose as soon as it is clear who is in front of the camera, and holds on to it until that changes. */
+class Proposer(private val shapes: Map<String, PoseShape>) {
     var now: Proposal? = null
         private set
     /** Who the present proposal is for. */
@@ -60,21 +47,16 @@ class Proposer(private val shapes: Map<String, PoseShape>, private val goals: (S
         if (seen != crowd) {
             // Without the place the pose would be a guess, so give it a moment.
             if (time - freshSince < wait || glance.place == null && time - start < PATIENCE) return now
-            val before = crowd
             crowd = seen
             if (seen != Crowd.NOBODY) met = true
             // Who picked a pose keeps it while people come and go. Anything else was for the scene that is over.
-            if (byHand && (now is Proposal.Pose || now != null && before == null)) return now
+            if (byHand && now != null) return now
             return propose(glance)
         }
-        if (byHand) return if (now is Proposal.Pose && met && seen == Crowd.NOBODY && time - freshSince > GONE) propose(glance) else now
+        if (byHand) return if (now != null && met && seen == Crowd.NOBODY && time - freshSince > GONE) propose(glance) else now
         // The place or what the person does may have changed so much that something else suits better.
         val held = now
-        val better = when (held) {
-            is Proposal.Pose -> cost(held.idea, glance) >= ideas(glance).minOf { cost(it, glance) } + 1
-            is Proposal.Way -> way(glance).let { it != null && it != held && (it.id != held.id || !fits(held, glance)) }
-            null -> way(glance) != null && seen == Crowd.NOBODY
-        }
+        val better = held != null && cost(held.idea, glance) >= ideas(glance).minOf { cost(it, glance) } + 1
         if (!better) worseSince = null else if (time - (worseSince ?: time.also { worseSince = it }) >= LONG) return propose(glance)
         return now
     }
@@ -89,7 +71,7 @@ class Proposer(private val shapes: Map<String, PoseShape>, private val goals: (S
 
     /** The next pose for the same number of people. */
     fun another() {
-        val pose = now as? Proposal.Pose ?: return
+        val pose = now ?: return
         val same = pose.order.filter { it.people == pose.idea.people }
         if (same.size > 1) pick(pose.copy(idea = same[(same.indexOf(pose.idea) + 1) % same.size]))
     }
@@ -101,10 +83,9 @@ class Proposer(private val shapes: Map<String, PoseShape>, private val goals: (S
         worseSince = null
         byHand = false
         now = when (Crowd.of(glance.people)) {
-            Crowd.NOBODY -> way(glance)
             // A drawing for so many would only be in the way.
-            Crowd.MANY -> if (glance.front) null else Proposal.Way(SkillId.GROUP, 0)
-            else -> ideas(glance).sortedBy { cost(it, glance) + (1 - likeness(it, glance)) * .6f }.let { Proposal.Pose(it.first(), it) }
+            Crowd.NOBODY, Crowd.MANY -> null
+            else -> ideas(glance).sortedBy { cost(it, glance) + (1 - likeness(it, glance)) * .6f }.let { Proposal(it.first(), it) }
         }
         return now
     }
@@ -122,7 +103,8 @@ class Proposer(private val shapes: Map<String, PoseShape>, private val goals: (S
         val held = if (stands != null && sits.getValue(idea.pose) == stands && (stands || legs)) 1.5f else 0f
         // Someone who fills the picture would have to be photographed from much farther away.
         val near = if (!idea.selfie && legs && glance.bodies.firstOrNull()?.let(::fills) == true) 1f else 0f
-        return people + there + held + near
+        val aside = if (glance.front && !idea.selfie) .7f else 0f
+        return people + there + held + near + aside
     }
 
     /** Whether the whole of a person would not fit into the picture, by the distance from the face to the shoulders. */
@@ -139,26 +121,7 @@ class Proposer(private val shapes: Map<String, PoseShape>, private val goals: (S
         return IdeaCoach(idea, shape).likeness(glance.bodies, glance.aspect) ?: 0f
     }
 
-    private fun way(glance: Glance): Proposal.Way? {
-        if (glance.front) return null
-        val fromPicture = glance.skill?.takeIf { it !in PEOPLE }
-        val usual = when (glance.place) {
-            null -> emptyList()
-            // A room without anything special in it is best taken like a building, straight and even.
-            in INDOORS -> Ideas.views(glance.place) - SkillId.PLANT + SkillId.BUILDING
-            else -> Ideas.views(glance.place)
-        }
-        val id = (listOfNotNull(fromPicture) + usual).firstOrNull { id ->
-            goals(id).all { goal -> goal.wanted == Wanted.NOTHING || SkillCoach.find(glance.found, goal.wanted) != null }
-        } ?: return null
-        return Proposal.Way(id, SkillCoach.bestAngle(id, goals(id), glance.found, glance.pitch))
-    }
-
-    private fun fits(way: Proposal.Way, glance: Glance): Boolean = goals(way.id)[way.number].pitch?.let { glance.pitch == null || glance.pitch in it.start - 6..it.endInclusive + 6 } ?: true
-
     private companion object {
-        val PEOPLE = setOf(SkillId.PORTRAIT, SkillId.FULL_BODY, SkillId.GROUP, SkillId.KIDS)
-        val INDOORS = setOf(Place.CAFE, Place.HOME, Place.WINDOW, Place.WALL)
         const val SOON = 500L
         const val LONG = 2500L
         const val PATIENCE = 2500L

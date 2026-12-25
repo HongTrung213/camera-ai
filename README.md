@@ -14,9 +14,9 @@ Không có gì tự xảy ra: người dùng chọn một gợi ý, app chỉ d�
 
 - `Place.kt` nhận ra nơi chụp bằng TinyCLIP. `place_words.bin` là phần chữ đã tính sẵn cho từng nơi, theo thứ tự của `Place`.
 - `Ideas.kt` giữ danh sách dáng (nơi hợp, độ cao máy, tiêu cự). `Surveyor` tính độ cao máy và khoảng cách từ các khớp người (`Body.kt`, RTMPose) cùng độ nghiêng của máy. `IdeaCoach` nhắc từng bước.
-- `Proposer.kt` quyết định lúc nào hiện dáng hay góc nào: theo số người, nơi chụp, đang ngồi hay đứng; giữ nguyên lựa chọn của người dùng.
-- Hình dáng mẫu nằm trong `poses.txt`, do `tools/draw_poses.py` vẽ từ `tools/poses_def.py`.
-- Khi bật "Tìm khung đẹp hơn", `Composer.kt` chấm bố cục bằng mạng GAIC, `Framer` thêm luật về chủ thể, `Director.kt` dẫn tới khung đó. Màn hình chỉnh ảnh dùng cùng cách này để đưa ra vài bản cho người dùng chọn.
+- `Proposer.kt` quyết định lúc nào hiện dáng nào: theo số người, nơi chụp, đang ngồi hay đứng; giữ nguyên lựa chọn của người dùng. Dáng và góc có công tắc riêng (`aiPoses`, `aiAngles`).
+- Viền dáng (`poses.txt`) và hình mẫu không lộ mặt (`poses/*.webp`) do `tools/trace_poses.py` tạo từ ảnh người thật trong bộ PD12M (phạm vi công cộng/CC0). Mã ảnh gốc của từng dáng nằm trong bảng `POSES`. Lời hướng dẫn dựa theo bài dạy tạo dáng của Canon, PetaPixel và SLR Lounge.
+- Gợi ý góc: `Composer.kt` chấm bố cục bằng mạng GAIC, `Framer` thêm luật về chủ thể và đưa ra tối đa ba khung, `Director.kt` dẫn tới khung người dùng chạm (một chấm, một vòng tròn). Không có khung nào hơn thì im lặng. Các trọng số được chỉnh theo 523 ảnh của CaptureGuide-Bench; bộ ảnh đó chỉ dùng để đo, không nằm trong ứng dụng. Màn hình chỉnh ảnh dùng cùng cách này.
 
 ## Kỹ năng chụp
 
@@ -36,6 +36,7 @@ Cần JDK 21 và Android SDK 37.1.
 | Tệp | Việc | Nguồn | Giấy phép |
 | --- | --- | --- | --- |
 | `yolox_nano.onnx` | Nhận diện vật thể | Megvii-BaseDetection/YOLOX | Apache 2.0 |
+| `poses.txt`, `poses/*.webp` | Viền và hình mẫu tạo dáng | Spawning/PD12M trên Hugging Face; tách người bằng BiRefNet_lite (MIT) và humanparsing-onnx (Apache 2.0) | Ảnh phạm vi công cộng/CC0 |
 | `body.onnx` | Tìm khớp người (RTMPose-t) | open-mmlab/mmpose, bản ONNX ở pocketpose/onnx-models | Apache 2.0 |
 | `place.onnx` | Nhận ra nơi chụp (TinyCLIP ViT-8M/16, phần ảnh, int8) | wkcn/TinyCLIP, bản ONNX ở onnx-community | MIT |
 | `frame_body.onnx`, `frame_head.onnx` | Chấm bố cục (GAIC của Zeng và cộng sự, CVPR 2019; đã đổi sang ONNX) | lih627/Grid-Anchor-based-Image-Cropping-Pytorch | MIT |

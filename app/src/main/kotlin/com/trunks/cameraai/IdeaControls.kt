@@ -1,7 +1,8 @@
 package com.trunks.cameraai
 
+import android.graphics.Bitmap
 import androidx.annotation.StringRes
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -31,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -41,62 +42,69 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.trunks.cameraai.imaging.Better
 import com.trunks.cameraai.imaging.Coaching
 import com.trunks.cameraai.imaging.ColorAdvice
 import com.trunks.cameraai.imaging.Eye
 import com.trunks.cameraai.imaging.Idea
-import com.trunks.cameraai.imaging.IdeaCoach
 import com.trunks.cameraai.imaging.Ideas
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Place
 import com.trunks.cameraai.imaging.PoseShape
 import com.trunks.cameraai.imaging.Say
-import com.trunks.cameraai.imaging.SkillId
 import com.trunks.cameraai.imaging.Spot
-import com.trunks.cameraai.imaging.Step
+import com.trunks.cameraai.imaging.Stage
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-enum class AiTab(@param:StringRes val label: Int) { POSES(R.string.tab_poses), ANGLES(R.string.tab_angles), COLORS(R.string.tab_colors) }
-
-/** An angle of a skill used on its own, without the skill's mode and colours. */
-data class PickedAngle(val id: SkillId, val number: Int) { val way get() = id.skill.angles[number] }
+enum class AiTab(@param:StringRes val label: Int, @param:StringRes val switch: Int) { POSES(R.string.tab_poses, R.string.ai_poses), ANGLES(R.string.tab_angles, R.string.ai_angles), COLORS(R.string.tab_colors, 0) }
 
 /** Name of each drawing, and what to tell the person in the picture. */
 private val IDEA_TEXTS = mapOf(
-    "pocket" to (R.string.idea_pocket to R.string.idea_pocket_how),
-    "hip" to (R.string.idea_hip to R.string.idea_hip_how),
-    "walk" to (R.string.idea_walk to R.string.idea_walk_how),
-    "back" to (R.string.idea_back to R.string.idea_back_how),
-    "open" to (R.string.idea_open to R.string.idea_open_how),
     "wall" to (R.string.idea_wall to R.string.idea_wall_how),
+    "lean" to (R.string.idea_lean to R.string.idea_lean_how),
     "steps" to (R.string.idea_steps to R.string.idea_steps_how),
-    "stepup" to (R.string.idea_stepup to R.string.idea_stepup_how),
-    "chin" to (R.string.idea_chin to R.string.idea_chin_how),
-    "cup" to (R.string.idea_cup to R.string.idea_cup_how),
-    "ground" to (R.string.idea_ground to R.string.idea_ground_how),
-    "crouch" to (R.string.idea_crouch to R.string.idea_crouch_how),
-    "flower" to (R.string.idea_flower to R.string.idea_flower_how),
+    "side" to (R.string.idea_side to R.string.idea_side_how),
+    "walk" to (R.string.idea_walk to R.string.idea_walk_how),
+    "pocket" to (R.string.idea_pocket to R.string.idea_pocket_how),
+    "open" to (R.string.idea_open to R.string.idea_open_how),
     "hat" to (R.string.idea_hat to R.string.idea_hat_how),
+    "reach" to (R.string.idea_reach to R.string.idea_reach_how),
+    "back" to (R.string.idea_back to R.string.idea_back_how),
+    "dock" to (R.string.idea_dock to R.string.idea_dock_how),
+    "chin" to (R.string.idea_chin to R.string.idea_chin_how),
+    "table" to (R.string.idea_table to R.string.idea_table_how),
+    "window" to (R.string.idea_window to R.string.idea_window_how),
+    "flower" to (R.string.idea_flower to R.string.idea_flower_how),
+    "ground" to (R.string.idea_ground to R.string.idea_ground_how),
+    "knees" to (R.string.idea_knees to R.string.idea_knees_how),
+    "rail" to (R.string.idea_rail to R.string.idea_rail_how),
+    "bench" to (R.string.idea_bench to R.string.idea_bench_how),
+    "crouch" to (R.string.idea_crouch to R.string.idea_crouch_how),
+    "hair" to (R.string.idea_hair to R.string.idea_hair_how),
     "cross" to (R.string.idea_cross to R.string.idea_cross_how),
-    "sill" to (R.string.idea_sill to R.string.idea_sill_how),
-    "tiny" to (R.string.idea_tiny to R.string.idea_tiny_how),
-    "collar" to (R.string.idea_collar to R.string.idea_collar_how),
+    "arms" to (R.string.idea_arms to R.string.idea_arms_how),
     "jaw" to (R.string.idea_jaw to R.string.idea_jaw_how),
     "hold2" to (R.string.idea_hold2 to R.string.idea_hold2_how),
-    "face2" to (R.string.idea_face2 to R.string.idea_face2_how),
-    "lean2" to (R.string.idea_lean2 to R.string.idea_lean2_how),
+    "walk2" to (R.string.idea_walk2 to R.string.idea_walk2_how),
+    "friends2" to (R.string.idea_friends2 to R.string.idea_friends2_how),
+    "sit2" to (R.string.idea_sit2 to R.string.idea_sit2_how),
     "three" to (R.string.idea_three to R.string.idea_three_how),
     "selfie2" to (R.string.idea_selfie2 to R.string.idea_selfie2_how),
     "selfie" to (R.string.idea_selfie to R.string.idea_selfie_how),
@@ -136,44 +144,39 @@ val Place.label: Int
         Place.SNOW -> R.string.place_snow
     }
 
-/** What the assistant offers. The one that is on the picture comes first. */
+/** A framing to go to, with a picture of what the photo would be. */
+class FramePick(val picture: Bitmap, val reason: Better)
+
+/** What the assistant offers. Poses and framings each have their own switch, next to their name. */
 @Composable
 fun AiPanel(ui: CameraUi, actions: CameraActions, tab: AiTab, onTab: (AiTab) -> Unit, onOptions: () -> Unit) = Column(Modifier.fillMaxWidth()) {
-    Row(Modifier.fillMaxWidth().height(36.dp).padding(start = 8.dp, end = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Row {
-            AiTab.entries.forEach { t ->
-                val on = t == tab
-                Box(Modifier.height(36.dp).clip(CircleShape).selectable(on, role = Role.Tab) { onTab(t) }.padding(horizontal = 11.dp), Alignment.Center) {
-                    Text(stringResource(t.label), color = pick(on), fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
-                }
-            }
-        }
-        Row(
-            Modifier.height(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).clickable(role = Role.Button, onClick = onOptions).padding(start = 12.dp, end = 10.dp),
-            Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
-        ) {
-            Text(stringResource(ui.place?.label ?: R.string.place_unknown), Modifier.widthIn(max = 116.dp), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(painterResource(R.drawable.ic_tune), stringResource(R.string.ai_options), Modifier.size(16.dp))
+    val s = ui.settings
+    Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 8.dp, end = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        AiTabKey(AiTab.POSES, tab, onTab, s.aiPoses) { actions.settings(s.copy(aiPoses = it)) }
+        AiTabKey(AiTab.ANGLES, tab, onTab, s.aiAngles) { actions.settings(s.copy(aiAngles = it)) }
+        AiTabKey(AiTab.COLORS, tab, onTab)
+        Box(Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onOptions), Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_tune), stringResource(R.string.ai_options), Modifier.size(20.dp))
         }
     }
-    Box(Modifier.height(62.dp), Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(58.dp), Alignment.Center) {
         when (tab) {
-            AiTab.POSES -> {
+            AiTab.POSES -> if (!s.aiPoses) Note(R.string.poses_off) else {
                 // The order stays while an idea is in use, so that the cards do not run away.
                 val plain = remember(ui.place, ui.people, ui.front, ui.idea == null) { Ideas.suggest(ui.place, ui.people, ui.front) }
                 val ideas = ui.order.ifEmpty { plain }
                 Cards(ideas, ideas.indexOf(ui.idea?.idea)) { idea ->
                     val on = ui.idea?.idea == idea
-                    IdeaCard(on, stringResource(idea.title), if (idea.eye == Eye.ABOVE) stringResource(R.string.idea_from_above) else stringResource(R.string.idea_from, stringResource(idea.eye.label), idea.mm), { actions.idea(if (on) null else idea) }) {
-                        ui.poses[idea.pose]?.let { shape -> Canvas(Modifier.size(40.dp, 52.dp)) { pose(shape, Rect(Offset.Zero, size), if (on) Color.Black else Color.White, 1.dp.toPx(), false) } }
+                    IdeaCard(on, stringResource(idea.title), if (idea.eye == Eye.ABOVE) stringResource(R.string.idea_from_above) else stringResource(R.string.idea_from, stringResource(idea.eye.label)), { actions.idea(if (on) null else idea) }) {
+                        ui.pictures[idea.pose]?.let { PosePicture(it, Modifier.size(40.dp, 52.dp)) }
                     }
                 }
             }
-            AiTab.ANGLES -> {
-                val views = remember(ui.place, ui.suggestedSkill, ui.angle?.id) { (listOfNotNull(ui.angle?.id, ui.suggestedSkill?.takeIf { it.skill.group != SkillGroup.PEOPLE || it == SkillId.PET }) + Ideas.views(ui.place)).distinct().flatMap { id -> id.skill.angles.indices.map { PickedAngle(id, it) } } }
-                Cards(views, views.indexOf(ui.angle)) { view ->
-                    val on = ui.angle == view
-                    IdeaCard(on, stringResource(view.way.name), stringResource(view.id.skill.name), { actions.angle(if (on) null else view) }) { TiltIcon(view.way, if (on) Color.Black else Color.White) }
+            AiTab.ANGLES -> if (!s.aiAngles) Note(R.string.angles_off) else if (ui.frames.isEmpty()) Note(if (ui.direction?.arrived == true) R.string.angles_done else if (ui.direction?.stage == Stage.READY) R.string.angles_none else R.string.angles_wait) else {
+                val chosen = ui.direction?.chosen ?: -1
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.spacedBy(7.dp)) {
+                    // All of them side by side, so that they can be compared at a glance.
+                    ui.frames.forEachIndexed { at, frame -> FrameCard(frame, at == chosen, Modifier.weight(1f)) { actions.frame(if (at == chosen) null else at) } }
                 }
             }
             AiTab.COLORS -> LookStrip(ui.thumbs, ui.taken?.look ?: Look.NONE, ui.color?.look, small = true) { look ->
@@ -183,6 +186,41 @@ fun AiPanel(ui: CameraUi, actions: CameraActions, tab: AiTab, onTab: (AiTab) -> 
         }
     }
 }
+
+private val Better.label: Int
+    @StringRes get() = when (this) {
+        Better.CENTRED -> R.string.frame_centred
+        Better.THIRD -> R.string.frame_third
+        Better.CLOSER -> R.string.frame_closer
+        Better.LESS_SKY -> R.string.frame_less_sky
+        Better.LESS_GROUND -> R.string.frame_less_ground
+        Better.SIMPLER -> R.string.frame_simpler
+    }
+
+/** The name opens the tab, the switch beside it turns that kind of suggestion on or off. */
+@Composable
+private fun AiTabKey(t: AiTab, tab: AiTab, onTab: (AiTab) -> Unit, on: Boolean? = null, onSwitch: (Boolean) -> Unit = {}) = Row(verticalAlignment = Alignment.CenterVertically) {
+    val here = t == tab
+    Box(Modifier.height(40.dp).clip(CircleShape).selectable(here, role = Role.Tab) { onTab(t) }.padding(start = 10.dp, end = if (on == null) 10.dp else 3.dp), Alignment.Center) {
+        Text(stringResource(t.label), color = pick(here), fontSize = 14.sp, fontWeight = if (here) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+    }
+    if (on == null) return@Row
+    val name = stringResource(t.switch)
+    Box(Modifier.size(46.dp, 40.dp).toggleable(on, role = Role.Switch) { onSwitch(it); if (it) onTab(t) }.semantics { contentDescription = name }, Alignment.Center) {
+        Box(Modifier.size(36.dp, 20.dp).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, CircleShape).border(1.dp, if (on) Color.Transparent else MaterialTheme.colorScheme.outline, CircleShape).padding(3.dp), if (on) Alignment.CenterEnd else Alignment.CenterStart) {
+            Box(Modifier.size(14.dp).background(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
+        }
+    }
+}
+
+@Composable
+private fun Note(@StringRes text: Int) = Text(stringResource(text), Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+
+/** Somebody in the pose, on a light ground so that dark hair and clothes can be seen. */
+@Composable
+fun PosePicture(picture: Bitmap, modifier: Modifier, flipped: Boolean = false) = Image(
+    picture.asImageBitmap(), null, modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFE9E4DC)).padding(3.dp).graphicsLayer { if (flipped) scaleX = -1f }, contentScale = ContentScale.Fit,
+)
 
 @Composable
 private fun <T : Any> Cards(all: List<T>, chosen: Int, card: @Composable (T) -> Unit) {
@@ -205,6 +243,16 @@ private fun IdeaCard(on: Boolean, name: String, about: String, onClick: () -> Un
             Text(about, color = tone.copy(alpha = .75f), fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
         }
     }
+}
+
+@Composable
+private fun FrameCard(frame: FramePick, on: Boolean, modifier: Modifier, onClick: () -> Unit) = Row(
+    modifier.height(58.dp).clip(RoundedCornerShape(12.dp)).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+        .selectable(on, role = Role.RadioButton, onClick = onClick).padding(4.dp),
+    Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
+) {
+    Image(frame.picture.asImageBitmap(), null, Modifier.height(50.dp).widthIn(max = 56.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+    Text(stringResource(frame.reason.label), color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 3)
 }
 
 /** Where the photo is being taken, for when the app got it wrong. */
@@ -248,61 +296,17 @@ fun words(coaching: Coaching, idea: Idea, stops: List<Int>): String = when (coac
     Say.READY -> stringResource(R.string.say_ready)
 }
 
-private val Step.label: Int
-    @StringRes get() = when (this) {
-        Step.PEOPLE -> R.string.step_people
-        Step.HEIGHT -> R.string.step_height
-        Step.DISTANCE -> R.string.step_distance
-        Step.PLACE -> R.string.step_place
-        Step.LIGHT -> R.string.step_light
-        Step.POSE -> R.string.step_pose
-    }
-
+/** Why this pose was offered, and what to tell the person in the picture. */
 @Composable
-fun StepRow(coaching: Coaching) = Row(Modifier.background(Shade, CircleShape).padding(10.dp, 5.dp), Arrangement.spacedBy(7.dp)) {
-    // The light is only worth a word when it is wrong.
-    coaching.done.filterKeys { it != Step.PEOPLE && it != Step.LIGHT }.forEach { (step, ok) -> Text((if (ok) "✓ " else "○ ") + stringResource(step.label), color = if (ok) Confirm else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false) }
-}
-
-/** The scene from the side: how high the camera belongs, and where it is now. */
-@Composable
-fun SideView(coach: IdeaCoach, coaching: Coaching?, small: Boolean = false) {
-    val accent = MaterialTheme.colorScheme.primary
-    val now = coaching?.stand?.eye
-    val right = coaching?.done?.get(Step.HEIGHT) == true
-    Column(Modifier.clip(RoundedCornerShape(12.dp)).background(Shade).padding(8.dp, 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(if (small) Modifier.size(60.dp, 54.dp) else Modifier.size(84.dp, 76.dp)) {
-            val ground = size.height - 3.dp.toPx()
-            val unit = (ground - 2.dp.toPx()) / 1.2f
-            fun y(height: Float) = ground - height * unit
-            drawLine(Color.White.copy(alpha = .5f), Offset(0f, ground), Offset(size.width, ground), 1.dp.toPx())
-            val figure = coach.shape.figures.first()
-            val at = { s: Spot -> Offset(size.width * .74f + s.x * unit, y(s.y)) }
-            figure.edges.forEach { drawPath(smooth(it, true, at), Color.White.copy(alpha = .85f)) }
-            val target = y(coach.eye.coerceAtMost(1.16f))
-            val tone = if (right) Confirm else accent
-            drawLine(tone, Offset(14.dp.toPx(), target), Offset(size.width * .74f, y(if (coach.eye > 1) .93f else coach.eye)), 1.5f.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
-            val phone = Size(6.dp.toPx(), 13.dp.toPx())
-            if (now != null && !right) {
-                val here = y(now.coerceIn(.05f, 1.15f))
-                drawRoundRect(Color.White, Offset(5.dp.toPx(), here - phone.height / 2), phone, CornerRadius(1.5f.dp.toPx()), Stroke(1.2f.dp.toPx()))
-            }
-            drawRoundRect(tone, Offset(5.dp.toPx(), target - phone.height / 2), phone, CornerRadius(1.5f.dp.toPx()))
-        }
-        if (!coach.idea.selfie) Text(stringResource(R.string.side_far, metres(coach.metres)), color = Color.White, fontSize = 12.sp, lineHeight = 15.sp)
-    }
-}
-
-/** What was recognised and what goes with it, for a proposal the user did not ask for. */
-@Composable
-fun Offer(ui: CameraUi) {
-    val pose = ui.idea?.idea
-    val text = when {
-        pose != null -> stringResource(pose.title).let { if (pose.people == 1) stringResource(R.string.offer_one, it) else stringResource(R.string.offer_more, pose.people, it) }
-        ui.angle != null -> stringResource(if (ui.angle.id == SkillId.GROUP) R.string.offer_group else R.string.offer_way, stringResource(ui.angle.way.name))
-        else -> return
-    }
-    Text(text, Modifier.clip(CircleShape).background(Shade).padding(14.dp, 7.dp), MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+fun PoseTip(idea: Idea, place: Place?, offered: Boolean) = Column(
+    Modifier.clip(RoundedCornerShape(12.dp)).background(Shade).padding(14.dp, 8.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally,
+) {
+    val name = stringResource(idea.title)
+    Text(
+        if (!offered) name else if (place == null) stringResource(R.string.offer, name) else stringResource(R.string.offer_place, stringResource(place.label), name),
+        color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+    )
+    Text(stringResource(idea.how), color = Color.White, fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
 }
 
 @Composable

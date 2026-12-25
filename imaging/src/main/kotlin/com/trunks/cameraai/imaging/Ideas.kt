@@ -22,29 +22,36 @@ object Ideas {
     private val TOWN = setOf(Place.STREET, Place.BUILDING, Place.WALL, Place.TEMPLE, Place.NIGHT)
     private val GREEN = setOf(Place.FOREST, Place.FLOWERS, Place.GRASS)
 
+    /** Poses with something to lean or sit on come first, because they are the easiest. */
     val ALL = listOf(
-        Idea("pocket", Eye.HIP, 50, TOWN),
-        Idea("hip", Eye.HIP, 50, TOWN + Place.HOME + Place.GRASS),
-        Idea("walk", Eye.HIP, 50, GREEN + Place.SEA + Place.STREET + Place.TEMPLE + Place.NIGHT + Place.LAKE + Place.SNOW),
-        Idea("back", Eye.HIP, 50, OUT + Place.TEMPLE + Place.FLOWERS, away = true),
-        Idea("open", Eye.KNEE, 23, OUT, away = true),
         Idea("wall", Eye.HIP, 50, setOf(Place.WALL, Place.STREET, Place.BUILDING, Place.HOME, Place.NIGHT)),
+        Idea("lean", Eye.HIP, 50, TOWN + Place.HOME),
         Idea("steps", Eye.CHEST, 50, setOf(Place.STAIRS, Place.TEMPLE, Place.STREET, Place.BUILDING)),
-        Idea("stepup", Eye.HIP, 50, setOf(Place.STAIRS, Place.TEMPLE)),
-        Idea("chin", Eye.FACE, 50, setOf(Place.CAFE)),
-        Idea("cup", Eye.FACE, 50, setOf(Place.CAFE, Place.WINDOW, Place.HOME)),
-        Idea("ground", Eye.CHEST, 50, GREEN + Place.SEA + Place.LAKE),
-        Idea("crouch", Eye.CHEST, 35, setOf(Place.STREET, Place.WALL, Place.SPORT, Place.NIGHT)),
+        Idea("side", Eye.CHEST, 50, setOf(Place.STAIRS, Place.TEMPLE, Place.HOME, Place.WALL)),
+        Idea("walk", Eye.HIP, 50, GREEN + TOWN + Place.SEA + Place.LAKE + Place.SNOW),
+        Idea("pocket", Eye.HIP, 50, TOWN + Place.GRASS + Place.MOUNTAIN),
+        Idea("open", Eye.HIP, 35, OUT + Place.FLOWERS, away = true),
+        Idea("hat", Eye.HIP, 35, OUT + Place.FLOWERS + Place.FOREST, away = true),
+        Idea("reach", Eye.HIP, 35, setOf(Place.SEA, Place.LAKE, Place.SUNSET), away = true),
+        Idea("back", Eye.HIP, 35, GREEN + OUT + Place.TEMPLE + Place.STREET + Place.NIGHT, away = true),
+        Idea("dock", Eye.CHEST, 35, setOf(Place.LAKE, Place.SEA, Place.MOUNTAIN, Place.SUNSET, Place.GRASS), away = true),
+        Idea("chin", Eye.FACE, 50, setOf(Place.CAFE, Place.HOME)),
+        Idea("table", Eye.FACE, 50, setOf(Place.CAFE, Place.WINDOW)),
+        Idea("window", Eye.CHEST, 35, setOf(Place.WINDOW)),
         Idea("flower", Eye.CHEST, 75, setOf(Place.FLOWERS, Place.FOREST)),
-        Idea("hat", Eye.HIP, 50, setOf(Place.SEA, Place.SUNSET, Place.FLOWERS, Place.GRASS)),
-        Idea("cross", Eye.CHEST, 50, setOf(Place.BUILDING, Place.WALL, Place.HOME)),
-        Idea("sill", Eye.CHEST, 50, setOf(Place.WINDOW, Place.HOME, Place.CAFE)),
-        Idea("tiny", Eye.HIP, 23, setOf(Place.MOUNTAIN, Place.SEA, Place.LAKE, Place.BUILDING, Place.TEMPLE, Place.SUNSET, Place.SNOW), away = true),
-        Idea("collar", Eye.CHEST, 75, setOf(Place.NIGHT, Place.STREET, Place.SNOW, Place.WALL)),
+        Idea("ground", Eye.CHEST, 50, GREEN + Place.SEA + Place.LAKE + Place.WALL + Place.HOME),
+        Idea("knees", Eye.CHEST, 50, GREEN + Place.SEA + Place.HOME + Place.WINDOW),
+        Idea("rail", Eye.HIP, 50, setOf(Place.LAKE, Place.BUILDING, Place.NIGHT, Place.TEMPLE)),
+        Idea("bench", Eye.CHEST, 50, setOf(Place.FOREST, Place.STREET, Place.LAKE, Place.FLOWERS, Place.SPORT)),
+        Idea("crouch", Eye.CHEST, 50, setOf(Place.STREET, Place.GRASS, Place.SPORT, Place.NIGHT, Place.FLOWERS)),
+        Idea("hair", Eye.CHEST, 50, setOf(Place.WALL, Place.WINDOW, Place.BUILDING)),
+        Idea("cross", Eye.FACE, 75, setOf(Place.WALL, Place.BUILDING, Place.HOME)),
+        Idea("arms", Eye.FACE, 75, setOf(Place.SNOW, Place.MOUNTAIN)),
         Idea("jaw", Eye.FACE, 75, emptySet()),
-        Idea("hold2", Eye.HIP, 50, OUT + GREEN + Place.STREET, people = 2, away = true),
-        Idea("face2", Eye.HIP, 50, OUT + GREEN + Place.TEMPLE + Place.STREET, people = 2),
-        Idea("lean2", Eye.CHEST, 50, setOf(Place.CAFE, Place.HOME, Place.STAIRS, Place.GRASS, Place.NIGHT), people = 2),
+        Idea("hold2", Eye.HIP, 35, OUT + GREEN + Place.STREET, people = 2, away = true),
+        Idea("walk2", Eye.HIP, 50, TOWN + GREEN + Place.SEA, people = 2),
+        Idea("friends2", Eye.HIP, 50, emptySet(), people = 2),
+        Idea("sit2", Eye.CHEST, 50, OUT + Place.FOREST + Place.CAFE + Place.STAIRS, people = 2, away = true),
         Idea("three", Eye.HIP, 35, emptySet(), people = 3),
         Idea("selfie2", Eye.ABOVE, 23, emptySet(), people = 2, selfie = true),
         Idea("selfie", Eye.ABOVE, 23, emptySet(), selfie = true),
@@ -58,25 +65,9 @@ object Ideas {
         }
     }
 
-    internal val ANYWHERE = setOf("pocket", "hip", "walk")
+    internal val ANYWHERE = setOf("lean", "walk", "pocket")
     /** Poses an outstretched arm is long enough for. */
-    internal val CLOSE = setOf("jaw", "collar", "cup")
-
-    /** Kinds of pictures without people that suit a place, the best first. */
-    fun views(place: Place?): List<SkillId> = when (place) {
-        Place.SEA, Place.LAKE -> listOf(SkillId.LANDSCAPE, SkillId.WATER, SkillId.SUNSET)
-        Place.MOUNTAIN, Place.GRASS, Place.SNOW -> listOf(SkillId.LANDSCAPE, SkillId.SUNSET)
-        Place.FOREST -> listOf(SkillId.PLANT, SkillId.LANDSCAPE)
-        Place.FLOWERS -> listOf(SkillId.PLANT, SkillId.LANDSCAPE)
-        Place.CAFE -> listOf(SkillId.FOOD, SkillId.PRODUCT)
-        Place.HOME, Place.WINDOW, Place.WALL -> listOf(SkillId.PRODUCT, SkillId.PLANT)
-        Place.STREET -> listOf(SkillId.STREET, SkillId.BUILDING)
-        Place.STAIRS, Place.BUILDING, Place.TEMPLE -> listOf(SkillId.BUILDING, SkillId.STREET)
-        Place.NIGHT -> listOf(SkillId.NIGHT_CITY, SkillId.STREET)
-        Place.SUNSET -> listOf(SkillId.SUNSET, SkillId.LANDSCAPE)
-        Place.SPORT -> listOf(SkillId.STREET, SkillId.LANDSCAPE)
-        null -> listOf(SkillId.PRODUCT, SkillId.LANDSCAPE, SkillId.BUILDING)
-    }
+    internal val CLOSE = setOf("jaw", "arms")
 }
 
 /**
@@ -127,7 +118,7 @@ object Surveyor {
         val shoulder = body.middle(Joint.LEFT_SHOULDER, Joint.RIGHT_SHOULDER)?.y ?: return null
         val hip = body.middle(Joint.LEFT_HIP, Joint.RIGHT_HIP)?.y ?: return null
         val knee = listOfNotNull(body[Joint.LEFT_KNEE], body[Joint.RIGHT_KNEE]).maxOfOrNull { it.y } ?: return null
-        return knee - hip > (hip - shoulder) * .55f
+        return knee - hip > (hip - shoulder) * .42f
     }
 }
 

@@ -44,6 +44,7 @@ import org.opencv.android.Utils
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 
 /**
@@ -51,6 +52,7 @@ import org.opencv.imgproc.Imgproc
  *
  * @param hint the one thing to do now
  * @param direction the way to a better framing, when no fixed one was asked for
+ * @param frames pictures of the framings to choose from
  * @param tip another height or slant that would suit the subject
  * @param coaching the way to the pose the user chose
  * @param people how many are in the picture
@@ -61,7 +63,7 @@ import org.opencv.imgproc.Imgproc
 class Sight(
     val hint: Hint, val subject: Detection?, val tilt: Float?, val luma: Double, val color: ColorAdvice, val lesson: Lesson?, val direction: Direction?, val tip: Hint?,
     val skill: SkillId?, val angle: Int, val plan: ShotPlan, val place: Place?, val coaching: Coaching?, val people: Int,
-    val bodies: List<Body>, val found: List<Detection>, val aspect: Float, val pitch: Float?,
+    val bodies: List<Body>, val aspect: Float, val frames: List<FramePick>,
 )
 
 data class Assists(val histogram: Boolean = false, val peaks: Boolean = false)
@@ -161,7 +163,16 @@ class FrameAnalyzer(
         val goal = goal()
         if (goal != taught) { taught = goal; lesson = null }
         lesson = goal?.let { SkillCoach.teach(it, seen, aspect, lesson) }
-        val direction = if (goal != null || !coach() || !framing()) null else director.next(scene, found, motion.shake, now, canZoom())
+        val direction = if (goal != null || !coach() || !framing()) null else {
+            asked?.let { asked = null; if (it < 0) director.leave(now) else director.pick(it, now) }
+            director.next(scene, found, motion.shake, now, canZoom())
+        }
+        if (direction == null && pictured != 0) { director.reset(); frames = emptyList(); pictured = 0 }
+        // The pictures are made from the frame in which the framings were found.
+        if (direction != null && (direction.found != pictured || direction.options.size != frames.size)) {
+            pictured = direction.found
+            frames = direction.options.mapIndexed { i, box -> FramePick(picture(scene, box), direction.reasons[i]) }
+        }
         guiding = direction?.stage == Stage.GUIDING
         val shots = plan.next(ShotPlanner.plan(scene, color.kind))
         if (mode() == CameraMode.AI && now - placedAt > 900 && motion.shake < .8f) { placedAt = now; places.next(engine.place(scene)) }
@@ -183,11 +194,25 @@ class FrameAnalyzer(
             Sight(
                 hint, subject?.let { it.copy(box = onScreen(it.box)) }, tilt, luma, color, lesson?.let { Lesson(it.checks, it.subject?.let(::onScreen), it.frame?.let(::onScreen)) },
                 direction?.copy(target = direction.target?.let(::onScreen)), tip.next(high), fitting, best, shots, places.place, coaching, crowd.next((people.size - parts).coerceAtLeast(0)),
-                bodies, found, aspect, seen.pitchDegrees,
+                bodies, aspect, frames,
             ),
         )
     }
 
+    /** Goes to one of the framings, or with -1 to none. Called from the screen. */
+    fun pick(option: Int) { asked = option }
+
+    private fun picture(scene: Mat, box: Box): Bitmap {
+        val part = scene.submat(box.toRect(scene.cols(), scene.rows()))
+        val small = Mat()
+        Imgproc.resize(part, small, Size(THUMB * part.cols() / part.rows(), THUMB), 0.0, 0.0, Imgproc.INTER_AREA)
+        return small.toBitmap().also { part.release(); small.release() }
+    }
+
+    @Volatile private var asked: Int? = null
+    private var frames = emptyList<FramePick>()
+    /** Number of the find the pictures are of. */
+    private var pictured = 0
     private var guiding = false
     private val places = PlaceMemory()
     private var placedAt = 0L
@@ -231,13 +256,11 @@ class FrameAnalyzer(
         // These modes can do with little light.
         if (luma < 38 && mode != CameraMode.AI && mode != CameraMode.NIGHT && mode != CameraMode.LONG) return Hint.TOO_DARK
         lesson?.hint?.let { if (it != Hint.GOOD || direction == null) return it }
-        if (direction != null && direction.stage != Stage.READY) return direction.hint
+        if (direction != null && direction.stage != Stage.READY && direction.hint != Hint.SEARCHING) return direction.hint
         // Without a goal there is nothing to praise.
         val calm = direction?.hint ?: if (lesson != null) Hint.GOOD else Hint.SEARCHING
         if (tilt == null) return calm
-        // The AI mode puts small tilts right by itself.
-        val limit = if (mode == CameraMode.AI) 7f else 3f
-        crooked = abs(tilt) < 25 && abs(tilt) > if (crooked) limit - 1.5f else limit
+        crooked = abs(tilt) < 25 && abs(tilt) > if (crooked) 1.5f else 3f
         return if (!crooked) calm else if (tilt > 0) Hint.ROTATE_COUNTERCLOCKWISE else Hint.ROTATE_CLOCKWISE
     }
 
@@ -268,6 +291,8 @@ class FrameAnalyzer(
 
 /** What most front cameras have. */
 private const val FRONT_MM = 25f
+/** Height of the pictures of framings in pixels. */
+private const val THUMB = 168.0
 
 /** An RGBA picture as a bitmap that keeps its transparent parts. */
 private fun Mat.toOverlay(): Bitmap = Bitmap.createBitmap(cols(), rows(), Bitmap.Config.ARGB_8888).also { Utils.matToBitmap(this, it, true) }

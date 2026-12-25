@@ -1,9 +1,9 @@
 package com.trunks.cameraai.imaging
 
 /**
- * A drawn person. Everything is measured in body heights: x to the right, y up from the ground.
+ * The outline of a person. Everything is measured in body heights: x to the right, y up from the ground.
  *
- * @param edges closed outlines
+ * @param edges closed outlines; those of people who touch are all with the first of them
  * @param lines open lines inside them, such as an arm in front of the body
  */
 class Figure(val dx: Float, val joints: Map<Joint, Spot>, val edges: List<List<Spot>>, val lines: List<List<Spot>>)
@@ -35,7 +35,7 @@ class PoseShape(val id: String, val height: Float, val ground: Float, val figure
     }
 
     companion object {
-        /** Reads poses.txt, which tools/draw_poses.py writes. */
+        /** Reads poses.txt, which tools/trace_poses.py writes. */
         fun parse(text: String): List<PoseShape> {
             val poses = ArrayList<PoseShape>()
             fun spots(words: List<String>) = words.map { w -> w.split(',').let { Spot(it[0].toFloat(), it[1].toFloat()) } }
@@ -53,7 +53,7 @@ class PoseShape(val id: String, val height: Float, val ground: Float, val figure
                     "pose" -> { finish(); head = rest; figures = ArrayList(); props = ArrayList() }
                     "figure" -> dx = rest[0].toFloat()
                     "joints" -> {
-                        edges = ArrayList(); lines = ArrayList()
+                        edges = ArrayList(); lines = ArrayList();
                         figures += Figure(dx, spots(rest).mapIndexed { i, s -> Joint.entries[i] to s }.toMap(), edges, lines)
                     }
                     "edge" -> edges += spots(rest)

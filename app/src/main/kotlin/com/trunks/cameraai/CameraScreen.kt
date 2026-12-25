@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -162,11 +163,13 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     var thumbs by remember { mutableStateOf<Map<Look, Bitmap>>(emptyMap()) }
     /** The colour proposal the user accepted in the AI mode. */
     var taken by remember { mutableStateOf<ColorAdvice?>(null) }
-    /** In the AI mode: the pose or the angle to copy, and the place if the user said it. */
+    /** In the AI mode: the pose to copy, and the place if the user said it. */
     var idea by remember { mutableStateOf<IdeaCoach?>(null) }
-    var angle by remember { mutableStateOf<PickedAngle?>(null) }
-    val proposer = remember { Proposer(model.engine.poses) { id -> id.skill.angles.map { it.goal } } }
-    /** Whether the app chose the pose or angle by itself. */
+    val proposer = remember { Proposer(model.engine.poses) }
+    val pictures by produceState(emptyMap<String, Bitmap>()) { value = withContext(Dispatchers.IO) { model.engine.posePictures } }
+    var tab by remember { mutableStateOf(AiTab.POSES) }
+    var looking by remember { mutableStateOf<FrameAnalyzer?>(null) }
+    /** Whether the app chose the pose by itself. */
     var offered by remember { mutableStateOf(false) }
     var order by remember { mutableStateOf<List<Idea>>(emptyList()) }
     var saidPlace by remember { mutableStateOf<Place?>(null) }
@@ -321,26 +324,20 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     val mmNow by rememberUpdatedState(mm)
     val lensNow by rememberUpdatedState(lenses.find { it.cameraId == cameraId })
     val ideaNow by rememberUpdatedState(idea)
-    val angleNow by rememberUpdatedState(angle)
+    val tabNow by rememberUpdatedState(tab)
 
     /** Puts what the assistant has decided on the screen. */
     fun showProposal() {
         val now = proposer.now
-        val pose = now as? Proposal.Pose
-        if (pose?.idea != idea?.idea) idea = pose?.let { p -> model.engine.poses[p.idea.pose]?.let { IdeaCoach(p.idea, it) } }
-        order = pose?.order.orEmpty()
-        angle = (now as? Proposal.Way)?.let { PickedAngle(it.id, it.number) }
+        if (now?.idea != idea?.idea) idea = now?.let { p -> model.engine.poses[p.idea.pose]?.let { IdeaCoach(p.idea, it) } }
+        order = now?.order.orEmpty()
         offered = now != null && !proposer.byHand
     }
 
     fun propose(sight: Sight) {
         if (model.mode.value != CameraMode.AI || model.skill.value != null || busy) return
-        if (settingsNow.aiSuggest && settingsNow.coach) {
-            val glance = Glance(saidPlace ?: sight.place, sight.people, sight.bodies, sight.aspect, sight.pitch, front, sight.skill, sight.found)
-            proposer.next(glance, SystemClock.elapsedRealtime())
-            // Two guides at once would pull in different directions.
-            if (settingsNow.aiFrame && !proposer.byHand && proposer.now is Proposal.Way) { idea = null; angle = null; offered = false; return }
-        } else if (!proposer.byHand) proposer.forget()
+        if (!settingsNow.aiPoses || !settingsNow.coach) proposer.forget()
+        else proposer.next(Glance(saidPlace ?: sight.place, sight.people, sight.bodies, sight.aspect, front), SystemClock.elapsedRealtime())
         showProposal()
     }
 
@@ -374,10 +371,11 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
         val trigger = SteadyTrigger()
         val main = ContextCompat.getMainExecutor(context)
         val analyzer = FrameAnalyzer(
-            model.engine, motion, { model.mode.value }, { front }, { (model.skill.value?.way ?: angleNow?.way?.takeIf { model.mode.value == CameraMode.AI })?.goal }, { settingsNow.shape.on(screenNow) },
+            model.engine, motion, { model.mode.value }, { front }, { model.skill.value?.way?.goal }, { settingsNow.shape.on(screenNow) },
             coach = { settingsNow.coach },
             canZoom = { !front && lensNow.let { it != null && mmNow < it.maxMm * .95f } },
-            framing = { settingsNow.aiFrame && model.mode.value == CameraMode.AI && ideaNow == null },
+            // While a pose is copied, framings are only looked for when their tab is open.
+            framing = { settingsNow.aiAngles && model.mode.value == CameraMode.AI && (ideaNow == null || tabNow == AiTab.ANGLES) },
             chosen = { ideaNow?.takeIf { model.mode.value == CameraMode.AI } },
             mm = { mmNow },
             onAdvice = { sight ->
@@ -387,7 +385,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
                         hint = sight.hint, subject = sight.lesson?.subject ?: sight.subject?.box, tilt = sight.tilt, suggested = sight.color.look, page = null,
                         color = sight.color, lesson = sight.lesson, direction = sight.direction, tip = sight.tip,
                         suggestedSkill = sight.skill, suggestedAngle = sight.angle, plan = sight.plan,
-                        place = sight.place, coaching = sight.coaching, people = sight.people, turns = motion.quarterTurns,
+                        place = sight.place, coaching = sight.coaching, frames = sight.frames, people = sight.people, turns = motion.quarterTurns,
                     )
                     propose(sight)
                 }
@@ -404,6 +402,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             wantsThumbs = { model.skill.value != null || model.mode.value.hasLooks || model.mode.value == CameraMode.MANUAL || model.mode.value == CameraMode.AI },
             onThumbs = { made -> main.execute { thumbs = made } },
         )
+        looking = analyzer
         try {
             controller.open(owner, front, cameraId, kind, analyzer)
             opened++
@@ -441,7 +440,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     }
     // The hand brings the target to the middle, and the assistant does the rest.
     val near = live.direction?.let { it.stage == Stage.GUIDING && it.centred && it.zoom !in .92f..1.09f } == true
-    LaunchedEffect(near, live.direction?.found) { if (near && mode == CameraMode.AI && settings.aiFrame && !front && !busy) { delay(250); live.direction?.let { if (it.centred) reach(it.zoom) } } }
+    LaunchedEffect(near, live.direction?.found) { if (near && mode == CameraMode.AI && !front && !busy) { delay(250); live.direction?.let { if (it.centred) reach(it.zoom) } } }
     LaunchedEffect(message) { if (message != null) { delay(3500); model.message.value = null } }
     LaunchedEffect(focusSpot, quickEv, manual.ev) { if (focusSpot != null) { delay(3000); focusSpot = null } }
 
@@ -453,7 +452,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             mode = mode, settings = settings, flash = flash, timer = timer, countdown = countdown, busy = busy, lastShot = lastShot,
             pageCount = pages.size, cardSide = pages.count { it.card } % 2,
             stops = stops, zoom = zoomScale, mm = mm, manual = manual, abilities = abilities, reading = reading,
-            rawAble = rawAble, burst = burst, burstOf = burstOf, skill = active, front = front, poses = model.engine.poses, idea = idea.takeIf { mode == CameraMode.AI }, angle = angle.takeIf { mode == CameraMode.AI }, offered = offered, order = order,
+            rawAble = rawAble, burst = burst, burstOf = burstOf, skill = active, front = front, pictures = pictures, idea = idea.takeIf { mode == CameraMode.AI }, offered = offered, order = order,
             place = saidPlace ?: live.place, saidPlace = saidPlace, task = task?.let { stringResource(it.text, *it.args) },
             thumbs = thumbs, taken = taken, meter = meter, focusSpot = focusSpot, quickEv = if (mode == CameraMode.MANUAL) manual.ev * abilities.evStep else quickEv, message = message?.let { stringResource(it.text, *it.args) },
         ),
@@ -473,10 +472,12 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             takeColor = { taken = it },
             skill = model::useSkill,
             resetEv = { quickEv = 0f },
-            idea = { next -> proposer.pick(next?.let { Proposal.Pose(it, order.takeIf { o -> it in o } ?: Ideas.suggest(saidPlace ?: live.place, live.people, front)) }); showProposal() },
+            idea = { next -> proposer.pick(next?.let { Proposal(it, order.takeIf { o -> it in o } ?: Ideas.suggest(saidPlace ?: live.place, live.people, front)) }); showProposal() },
             nextPose = { proposer.another(); showProposal() },
             flipPose = { idea = idea?.let { IdeaCoach(it.idea, it.shape, !it.flipped) } },
-            angle = { next -> proposer.pick(next?.let { Proposal.Way(it.id, it.number) }); showProposal() },
+            // The outline of a pose steps aside for the way to a framing.
+            frame = { next -> if (next != null && idea != null) { proposer.pick(null); showProposal() }; looking?.pick(next ?: -1) },
+            tab = { tab = it },
             place = { saidPlace = it },
             reach = { live.direction?.let { scope.launch { reach(it.zoom) } } },
             endSkill = { model.stopSkill(); quickEv = 0f },

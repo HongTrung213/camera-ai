@@ -81,10 +81,12 @@ data class Settings(
     val trails: Boolean = false,
     /** In the AI mode: take the photo by itself once the angle is right. */
     val aiShutter: Boolean = false,
-    /** In the AI mode: go to the framing it found by zooming, and cut the photo to a better one afterwards. */
+    /** In the AI mode: cut the photo to a better framing afterwards. */
     val aiFrame: Boolean = false,
     /** In the AI mode: show a pose or an angle as soon as the scene is recognised. */
-    val aiSuggest: Boolean = true,
+    val aiPoses: Boolean = true,
+    /** In the AI mode: show pictures of better framings to choose from. */
+    val aiAngles: Boolean = true,
 )
 
 /** [turns] is in clockwise quarter turns. A card has its two sides printed together on one sheet. */
@@ -175,7 +177,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             putString("shape", next.shape.name); putString("look", next.look.name)
             putBoolean("stamp", next.stamp); putBoolean("raw", next.raw); putFloat("aperture", next.aperture); putString("bokeh", next.bokeh.name)
-            putFloat("strength", next.strength); putBoolean("aiColors", next.aiAuto); putBoolean("proHistogram", next.proHistogram); putBoolean("trails", next.trails); putBoolean("aiShutter", next.aiShutter); putBoolean("aiCuts", next.aiFrame); putBoolean("aiSuggest", next.aiSuggest)
+            putFloat("strength", next.strength); putBoolean("aiColors", next.aiAuto); putBoolean("proHistogram", next.proHistogram); putBoolean("trails", next.trails); putBoolean("aiShutter", next.aiShutter); putBoolean("aiCuts", next.aiFrame); putBoolean("aiPoses", next.aiPoses); putBoolean("aiAngles", next.aiAngles)
         }
     }
 
@@ -193,7 +195,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             Look.entries.find { it.name == prefs.getString("look", null) } ?: d.look,
             prefs.getBoolean("stamp", d.stamp), prefs.getBoolean("raw", d.raw), prefs.getFloat("aperture", d.aperture),
             Bokeh.entries.find { it.name == prefs.getString("bokeh", null) } ?: d.bokeh,
-            prefs.getFloat("strength", d.strength), prefs.getBoolean("proHistogram", d.proHistogram), prefs.getBoolean("aiColors", d.aiAuto), prefs.getBoolean("trails", d.trails), prefs.getBoolean("aiShutter", d.aiShutter), prefs.getBoolean("aiCuts", d.aiFrame), prefs.getBoolean("aiSuggest", d.aiSuggest),
+            prefs.getFloat("strength", d.strength), prefs.getBoolean("proHistogram", d.proHistogram), prefs.getBoolean("aiColors", d.aiAuto), prefs.getBoolean("trails", d.trails), prefs.getBoolean("aiShutter", d.aiShutter), prefs.getBoolean("aiCuts", d.aiFrame), prefs.getBoolean("aiPoses", d.aiPoses), prefs.getBoolean("aiAngles", d.aiAngles),
         )
     }
 
@@ -381,7 +383,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             fun y(v: Float) = ((v - (1 - h) / 2) / h).coerceIn(0f, 1f)
             thing.copy(box = Box(x(thing.box.left), y(thing.box.top), x(thing.box.right), y(thing.box.bottom))).takeIf { it.box.width > 0 && it.box.height > 0 }
         }
-        val framings = Framer.choose(engine.rate(shown, Framer.PARTS), inside, 1)
+        val framings = Framer.choose(engine.rate(shown, Framer.PARTS), inside, 1, cut = true)
         shown.release()
         val box = framings.best.firstOrNull()?.box?.takeIf { framings.gain > Framer.LEAST_GAIN } ?: return null
         return Box((1 - w) / 2 + box.left * w, (1 - h) / 2 + box.top * h, (1 - w) / 2 + box.right * w, (1 - h) / 2 + box.bottom * h)

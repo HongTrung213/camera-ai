@@ -35,16 +35,20 @@ class DirectorTest {
     /** Likes one part best. */
     private fun fond(of: Box): (Mat, List<Box>) -> FloatArray = { _, parts -> FloatArray(parts.size) { 3f + if (parts[it].iou(of) > .8f) parts[it].iou(of) else 0f } }
 
-    @Test fun `leads to the framing and stays with it`() {
+    @Test fun `leads to the picked framing and stays there`() {
         val wanted = Framer.PARTS.first { it.width > .75f && it.width < .77f && it.left > .2f && it.top > .2f }
-        val left = intArrayOf(1)
-        val director = Director { m, parts -> if (left[0]-- > 0) fond(wanted)(m, parts) else FloatArray(parts.size) { 3f } }
+        val director = Director(fond(wanted))
         var x = .42; var y = .3; var width = .6; var now = 0L
         val said = ArrayList<Hint>()
         var last = director.next(view(x, y, width), emptyList(), .1f, now)
         assertEquals(Stage.LOOKING, last.stage)
         repeat(90) {
             now += 70
+            if (last.stage == Stage.CHOOSING) {
+                // Nothing on the picture before the user has picked one.
+                assertNull(last.target)
+                director.pick(0, now)
+            }
             last = director.next(view(x, y, width), emptyList(), .1f, now)
             if (said.lastOrNull() != last.hint) said += last.hint
             last.target?.let {
@@ -84,11 +88,34 @@ class DirectorTest {
         val director = Director { m, parts -> val x = fond(a)(m, parts); val y = fond(b)(m, parts); FloatArray(parts.size) { maxOf(x[it], y[it] - .1f) } }
         director.next(view(.4, .3, .6), emptyList(), 0f, 0)
         val first = director.next(view(.4, .3, .6), emptyList(), 0f, 500)
-        assertEquals(2, first.options.size)
-        director.pick(1, 550)
+        assertEquals(Stage.CHOOSING, first.stage)
+        assertTrue("${first.options}", first.options.size in 2..3 && first.reasons.size == first.options.size)
+        val at = first.options.indexOfFirst { it.centerX > .55f }
+        director.pick(at, 550)
         val second = director.next(view(.4, .3, .6), emptyList(), 0f, 600)
-        assertEquals(1, second.chosen)
-        assertTrue(second.target!!.centerX > .55f && first.target!!.centerX < .45f)
+        assertEquals(at, second.chosen)
+        assertTrue(second.target!!.centerX > .55f)
+        director.leave(650)
+        assertNull(director.next(view(.4, .3, .6), emptyList(), 0f, 700).target)
+    }
+
+    @Test fun `says which way to turn when the subject is cut`() {
+        val director = Director { _, parts -> FloatArray(parts.size) { 3f } }
+        val cup = listOf(Detection(Box(.7f, .3f, 1f, .7f), 41, .9f))
+        director.next(view(.3, .3, .5), cup, 0f, 0)
+        val told = director.next(view(.3, .3, .5), cup, 0f, 500)
+        assertEquals(Stage.CHOOSING, told.stage)
+        assertEquals(Hint.PAN_RIGHT, told.hint)
+        assertTrue(told.options.isEmpty())
+    }
+
+    @Test fun `every framing has a reason`() {
+        val aside = Detection(Box(.6f, .3f, .8f, .6f), 41, .9f)
+        assertEquals(Better.CENTRED, Framer.reason(Box(.4f, .15f, 1f, .75f), listOf(aside)))
+        assertEquals(Better.CLOSER, Framer.reason(Box(.2f, .2f, .8f, .8f), listOf(Detection(Box(.4f, .4f, .6f, .6f), 41, .9f))))
+        assertEquals(Better.LESS_SKY, Framer.reason(Box(.1f, .3f, .8f, 1f), emptyList()))
+        assertEquals(Better.LESS_GROUND, Framer.reason(Box(.1f, 0f, .8f, .7f), emptyList()))
+        assertEquals(Better.SIMPLER, Framer.reason(Box(.2f, .2f, .8f, .8f), emptyList()))
     }
 
     @Test fun `subject cut by the edge comes into the picture first`() {
