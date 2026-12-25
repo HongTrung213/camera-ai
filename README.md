@@ -30,7 +30,7 @@ Cần JDK 21 và Android SDK 37.1.
 | Tệp | Việc | Nguồn | Giấy phép |
 | --- | --- | --- | --- |
 | `yolox_nano.onnx` | Nhận diện vật thể | Megvii-BaseDetection/YOLOX | Apache 2.0 |
-| `frame_body.onnx`, `frame_head.onnx` | Chấm bố cục (GAIC, MobileNetV2), đổi sang ONNX từ lih627/Grid-Anchor-based-Image-Cropping-Pytorch | Zeng và cộng sự, CVPR 2019 | MIT |
+| `frame_body.onnx`, `frame_head.onnx` | Chấm bố cục (GAIC của Zeng và cộng sự, CVPR 2019; đã đổi sang ONNX) | lih627/Grid-Anchor-based-Image-Cropping-Pytorch | MIT |
 | `deblur.onnx` | Làm nét (NAFNet) | opencv/deblurring_nafnet | MIT |
 | `tessdata/vie.traineddata` | Đọc chữ (Tesseract) | tesseract-ocr/tessdata_fast | Apache 2.0 |
 | `depth.onnx` | Đo độ sâu để xóa phông (Depth Anything V2 Small, int8) | onnx-community/depth-anything-v2-small | Apache 2.0 |
