@@ -291,6 +291,8 @@
     <string name="reach_closer">Lại gần hoặc phóng %1$.1f×</string>
     <string name="reach_back">Lùi lại để lấy đủ chủ thể</string>
     <string name="ai_options">AI được tự làm gì</string>
+    <string name="ai_suggest">Tự gợi ý dáng và góc</string>
+    <string name="ai_suggest_why">Thấy người thì hiện dáng hợp cảnh, không có người thì chỉ góc máy. Bạn vẫn đổi được và tự bấm chụp.</string>
     <string name="ai_frame">Tìm khung đẹp hơn</string>
     <string name="ai_frame_why">Chỉ sang khung AI chọn, tự phóng tới đó, làm thẳng và cắt ảnh khi cần. Ảnh gốc luôn được giữ.</string>
     <string name="ai_auto_why">Chỉnh sáng, màu và ghép HDR hoặc ảnh đêm. Ảnh gốc luôn được giữ.</string>

@@ -34,6 +34,7 @@ fun AiSheet(settings: Settings, place: Place?, onPlace: (Place?) -> Unit, onChan
 fun AiOptions(s: Settings, place: Place?, onPlace: (Place?) -> Unit, onChange: (Settings) -> Unit) = Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp, 0.dp, 24.dp, 24.dp)) {
     PlaceChoice(place, onPlace)
     Text(stringResource(R.string.ai_options), Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.titleLarge)
+    Toggle(R.string.ai_suggest, R.string.ai_suggest_why, s.aiSuggest) { onChange(s.copy(aiSuggest = it)) }
     Toggle(R.string.ai_frame, R.string.ai_frame_why, s.aiFrame) { onChange(s.copy(aiFrame = it)) }
     Toggle(R.string.ai_auto, R.string.ai_auto_why, s.aiAuto) { onChange(s.copy(aiAuto = it)) }
     Toggle(R.string.ai_shutter, R.string.ai_shutter_why, s.aiShutter) { onChange(s.copy(aiShutter = it)) }

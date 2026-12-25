@@ -45,18 +45,22 @@ object Ideas {
         Idea("hold2", Eye.HIP, 50, OUT + GREEN + Place.STREET, people = 2, away = true),
         Idea("face2", Eye.HIP, 50, OUT + GREEN + Place.TEMPLE + Place.STREET, people = 2),
         Idea("lean2", Eye.CHEST, 50, setOf(Place.CAFE, Place.HOME, Place.STAIRS, Place.GRASS, Place.NIGHT), people = 2),
+        Idea("three", Eye.HIP, 35, emptySet(), people = 3),
+        Idea("selfie2", Eye.ABOVE, 23, emptySet(), people = 2, selfie = true),
         Idea("selfie", Eye.ABOVE, 23, emptySet(), selfie = true),
     )
 
     /** What suits a place first, then the poses that do anywhere, then the rest. */
     fun suggest(place: Place?, people: Int, selfie: Boolean): List<Idea> {
-        if (selfie) return ALL.filter { it.selfie } + ALL.filter { it.pose in setOf("jaw", "collar", "cup") }
+        if (selfie) return ALL.filter { it.selfie }.sortedBy { (it.people > 1) != (people > 1) } + ALL.filter { it.pose in CLOSE }
         return ALL.filter { !it.selfie }.sortedBy { idea ->
-            (if (people > 0 && (idea.people > 1) != (people > 1)) 4 else 0) + (if (place != null && place in idea.places) 0 else if (idea.places.isEmpty() || place == null && idea.pose in ANYWHERE) 1 else 2)
+            (if (idea.people == people.coerceIn(1, 3)) 0 else 4) + (if (place != null && place in idea.places) 0 else if (idea.places.isEmpty() || place == null && idea.pose in ANYWHERE) 1 else 2)
         }
     }
 
-    private val ANYWHERE = setOf("pocket", "hip", "walk")
+    internal val ANYWHERE = setOf("pocket", "hip", "walk")
+    /** Poses an outstretched arm is long enough for. */
+    internal val CLOSE = setOf("jaw", "collar", "cup")
 
     /** Kinds of pictures without people that suit a place, the best first. */
     fun views(place: Place?): List<SkillId> = when (place) {
@@ -228,6 +232,12 @@ class IdeaCoach(val idea: Idea, val shape: PoseShape, val flipped: Boolean = fal
         if (!early && match != null) check(Step.POSE, if (match >= .7f / room(Step.POSE)) null else Say.COPY_POSE)
         before = done
         return Coaching(done, first?.first ?: Say.READY, first?.second ?: 0f, stand, match)
+    }
+
+    /** How much of the pose [bodies] show already, wherever they are, 0..1. */
+    fun likeness(bodies: List<Body>, aspect: Float): Float? {
+        val placing = shape.place(aspect, flipped)
+        return match(bodies.take(people.size).sortedBy { b -> b.at.values.map { it.x }.average() }, people.map(placing::body), aspect)
     }
 
     private fun pairs(bodies: List<Body>, wanted: List<Body>) = wanted.zip(bodies).flatMap { (w, b) -> w.at.mapNotNull { (joint, spot) -> b[joint]?.let { spot to it } } }

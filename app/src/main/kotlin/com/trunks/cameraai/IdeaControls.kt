@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +97,8 @@ private val IDEA_TEXTS = mapOf(
     "hold2" to (R.string.idea_hold2 to R.string.idea_hold2_how),
     "face2" to (R.string.idea_face2 to R.string.idea_face2_how),
     "lean2" to (R.string.idea_lean2 to R.string.idea_lean2_how),
+    "three" to (R.string.idea_three to R.string.idea_three_how),
+    "selfie2" to (R.string.idea_selfie2 to R.string.idea_selfie2_how),
     "selfie" to (R.string.idea_selfie to R.string.idea_selfie_how),
 )
 
@@ -132,7 +136,7 @@ val Place.label: Int
         Place.SNOW -> R.string.place_snow
     }
 
-/** What the assistant offers. Nothing of it happens before it is tapped. */
+/** What the assistant offers. The one that is on the picture comes first. */
 @Composable
 fun AiPanel(ui: CameraUi, actions: CameraActions, tab: AiTab, onTab: (AiTab) -> Unit, onOptions: () -> Unit) = Column(Modifier.fillMaxWidth()) {
     Row(Modifier.fillMaxWidth().height(36.dp).padding(start = 8.dp, end = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -156,8 +160,9 @@ fun AiPanel(ui: CameraUi, actions: CameraActions, tab: AiTab, onTab: (AiTab) -> 
         when (tab) {
             AiTab.POSES -> {
                 // The order stays while an idea is in use, so that the cards do not run away.
-                val ideas = remember(ui.place, ui.people > 1, ui.front, ui.idea == null) { Ideas.suggest(ui.place, ui.people, ui.front) }
-                Cards(ideas) { idea ->
+                val plain = remember(ui.place, ui.people, ui.front, ui.idea == null) { Ideas.suggest(ui.place, ui.people, ui.front) }
+                val ideas = ui.order.ifEmpty { plain }
+                Cards(ideas, ideas.indexOf(ui.idea?.idea)) { idea ->
                     val on = ui.idea?.idea == idea
                     IdeaCard(on, stringResource(idea.title), if (idea.eye == Eye.ABOVE) stringResource(R.string.idea_from_above) else stringResource(R.string.idea_from, stringResource(idea.eye.label), idea.mm), { actions.idea(if (on) null else idea) }) {
                         ui.poses[idea.pose]?.let { shape -> Canvas(Modifier.size(40.dp, 52.dp)) { pose(shape, Rect(Offset.Zero, size), if (on) Color.Black else Color.White, 1.dp.toPx(), false) } }
@@ -165,8 +170,8 @@ fun AiPanel(ui: CameraUi, actions: CameraActions, tab: AiTab, onTab: (AiTab) -> 
                 }
             }
             AiTab.ANGLES -> {
-                val views = remember(ui.place, ui.suggestedSkill) { (listOfNotNull(ui.suggestedSkill?.takeIf { it.skill.group != SkillGroup.PEOPLE || it == SkillId.PET }) + Ideas.views(ui.place)).distinct().flatMap { id -> id.skill.angles.indices.map { PickedAngle(id, it) } } }
-                Cards(views) { view ->
+                val views = remember(ui.place, ui.suggestedSkill, ui.angle?.id) { (listOfNotNull(ui.angle?.id, ui.suggestedSkill?.takeIf { it.skill.group != SkillGroup.PEOPLE || it == SkillId.PET }) + Ideas.views(ui.place)).distinct().flatMap { id -> id.skill.angles.indices.map { PickedAngle(id, it) } } }
+                Cards(views, views.indexOf(ui.angle)) { view ->
                     val on = ui.angle == view
                     IdeaCard(on, stringResource(view.way.name), stringResource(view.id.skill.name), { actions.angle(if (on) null else view) }) { TiltIcon(view.way, if (on) Color.Black else Color.White) }
                 }
@@ -180,7 +185,11 @@ fun AiPanel(ui: CameraUi, actions: CameraActions, tab: AiTab, onTab: (AiTab) -> 
 }
 
 @Composable
-private fun <T : Any> Cards(all: List<T>, card: @Composable (T) -> Unit) = LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) { items(all) { card(it) } }
+private fun <T : Any> Cards(all: List<T>, chosen: Int, card: @Composable (T) -> Unit) {
+    val state = rememberLazyListState(chosen.coerceAtLeast(0))
+    LaunchedEffect(all, chosen) { if (chosen >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == chosen && it.offset >= 0 && it.offset + it.size <= state.layoutInfo.viewportEndOffset }) state.animateScrollToItem(chosen) }
+    LazyRow(Modifier.fillMaxWidth(), state, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) { items(all) { card(it) } }
+}
 
 @Composable
 private fun IdeaCard(on: Boolean, name: String, about: String, onClick: () -> Unit, picture: @Composable () -> Unit) {
@@ -282,6 +291,26 @@ fun SideView(coach: IdeaCoach, coaching: Coaching?, small: Boolean = false) {
         }
         if (!coach.idea.selfie) Text(stringResource(R.string.side_far, metres(coach.metres)), color = Color.White, fontSize = 12.sp, lineHeight = 15.sp)
     }
+}
+
+/** What was recognised and what goes with it, for a proposal the user did not ask for. */
+@Composable
+fun Offer(ui: CameraUi) {
+    val pose = ui.idea?.idea
+    val text = when {
+        pose != null -> stringResource(pose.title).let { if (pose.people == 1) stringResource(R.string.offer_one, it) else stringResource(R.string.offer_more, pose.people, it) }
+        ui.angle != null -> stringResource(if (ui.angle.id == SkillId.GROUP) R.string.offer_group else R.string.offer_way, stringResource(ui.angle.way.name))
+        else -> return
+    }
+    Text(text, Modifier.clip(CircleShape).background(Shade).padding(14.dp, 7.dp), MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+}
+
+@Composable
+fun NextPose(onNext: () -> Unit) = Row(
+    Modifier.height(44.dp).clip(CircleShape).background(Shade).clickable(role = Role.Button, onClick = onNext).padding(start = 14.dp, end = 12.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
+) {
+    Text(stringResource(R.string.other_pose), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    Icon(painterResource(R.drawable.ic_next), null, Modifier.size(18.dp), Color.White)
 }
 
 @Composable

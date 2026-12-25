@@ -1,6 +1,6 @@
 # Camera AI
 
-Ứng dụng camera Android chạy hoàn toàn trên máy: chọn tiêu cự, chỉnh tay, chụp RAW, chân dung xóa phông, chụp đêm, HDR, chụp hành động, phơi sáng dài, 14 kỹ năng chụp có hướng dẫn góc máy, chế độ AI (gợi ý 23 dáng chụp và góc máy theo cảnh, dẫn độ cao máy, khoảng cách, tiêu cự; chụp xong có vài bản AI để chọn), khung ngắm toàn màn hình với 9 tỉ lệ ảnh, 21 màu phim và máy cơ, gợi ý căn góc, khung ký ảnh tự chọn nội dung, cân bằng trắng theo độ K, scan tài liệu và thẻ, ký tên lên bản scan, đọc chữ tiếng Việt và xuất ra Word, làm nét vật thể mờ. Ứng dụng không xin quyền Internet.
+Ứng dụng camera Android chạy hoàn toàn trên máy: chọn tiêu cự, chỉnh tay, chụp RAW, chân dung xóa phông, chụp đêm, HDR, chụp hành động, phơi sáng dài, 14 kỹ năng chụp có hướng dẫn góc máy, chế độ AI (tự hiện dáng hợp cảnh khi thấy người và góc máy khi không có người, 25 dáng, dẫn độ cao máy, khoảng cách, tiêu cự; chụp xong có vài bản AI để chọn), khung ngắm toàn màn hình với 9 tỉ lệ ảnh, 21 màu phim và máy cơ, gợi ý căn góc, khung ký ảnh tự chọn nội dung, cân bằng trắng theo độ K, scan tài liệu và thẻ, ký tên lên bản scan, đọc chữ tiếng Việt và xuất ra Word, làm nét vật thể mờ. Ứng dụng không xin quyền Internet.
 
 ## Cấu trúc
 
@@ -14,6 +14,7 @@ Không có gì tự xảy ra: người dùng chọn một gợi ý, app chỉ d�
 
 - `Place.kt` nhận ra nơi chụp bằng TinyCLIP. `place_words.bin` là phần chữ đã tính sẵn cho từng nơi, theo thứ tự của `Place`.
 - `Ideas.kt` giữ danh sách dáng (nơi hợp, độ cao máy, tiêu cự). `Surveyor` tính độ cao máy và khoảng cách từ các khớp người (`Body.kt`, RTMPose) cùng độ nghiêng của máy. `IdeaCoach` nhắc từng bước.
+- `Proposer.kt` quyết định lúc nào hiện dáng hay góc nào: theo số người, nơi chụp, đang ngồi hay đứng; giữ nguyên lựa chọn của người dùng.
 - Hình dáng mẫu nằm trong `poses.txt`, do `tools/draw_poses.py` vẽ từ `tools/poses_def.py`.
 - Khi bật "Tìm khung đẹp hơn", `Composer.kt` chấm bố cục bằng mạng GAIC, `Framer` thêm luật về chủ thể, `Director.kt` dẫn tới khung đó. Màn hình chỉnh ảnh dùng cùng cách này để đưa ra vài bản cho người dùng chọn.
 

@@ -19,6 +19,9 @@ data class Spot(val x: Float, val y: Float)
 data class Body(val at: Map<Joint, Spot>) {
     operator fun get(joint: Joint) = at[joint]
 
+    /** Whether this can be somebody to photograph, and not only a hand or a leg that reaches into the picture. */
+    val hasFace get() = Joint.HEAD in at && (Joint.LEFT_SHOULDER in at || Joint.RIGHT_SHOULDER in at)
+
     fun middle(a: Joint, b: Joint): Spot? {
         val p = at[a]
         val q = at[b]

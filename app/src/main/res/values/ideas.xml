@@ -75,6 +75,15 @@
     <string name="say_light">Mặt đang tối, xoay người về phía sáng</string>
     <string name="say_pose">Làm dáng giống hình mẫu</string>
     <string name="say_ready">Góc đẹp rồi, bấm chụp</string>
+    <string name="idea_three">Ba người sát vai</string>
+    <string name="idea_three_how">Đứng sát nhau, người giữa thả lỏng, hai người ngoài xoay vào và chống hông</string>
+    <string name="idea_selfie2">Chụm đầu</string>
+    <string name="idea_selfie2_how">Một người giơ máy cao hơn mắt, hai người nghiêng đầu sát nhau</string>
+    <string name="offer_one">Thấy 1 người. Hợp dáng: %1$s</string>
+    <string name="offer_more">Thấy %1$d người. Hợp dáng: %2$s</string>
+    <string name="offer_way">Chưa thấy người. Hợp góc: %1$s</string>
+    <string name="offer_group">Thấy nhiều người. Hợp góc: %1$s</string>
+    <string name="other_pose">Dáng khác</string>
     <string name="eye_knee">đầu gối</string>
     <string name="eye_hip">hông</string>
     <string name="eye_chest">ngực</string>

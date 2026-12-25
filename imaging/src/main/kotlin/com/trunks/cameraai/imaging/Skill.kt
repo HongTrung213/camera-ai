@@ -74,7 +74,7 @@ object SkillCoach {
         return Box(x - half, frame.top, x + half, frame.bottom)
     }
 
-    private fun find(all: List<Detection>, wanted: Wanted): Box? {
+    internal fun find(all: List<Detection>, wanted: Wanted): Box? {
         fun largest(test: (Detection) -> Boolean) = all.filter { it.box.area > .01f && test(it) }.maxByOrNull { it.box.area * it.score }?.box
         return when (wanted) {
             Wanted.PERSON -> largest { it.isPerson }

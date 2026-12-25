@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import com.trunks.cameraai.imaging.Assist
+import com.trunks.cameraai.imaging.Body
 import com.trunks.cameraai.imaging.Box
 import com.trunks.cameraai.imaging.Coaching
 import com.trunks.cameraai.imaging.ColorAdvice
@@ -53,11 +54,14 @@ import org.opencv.imgproc.Imgproc
  * @param tip another height or slant that would suit the subject
  * @param coaching the way to the pose the user chose
  * @param people how many are in the picture
+ * @param bodies how the people hold themselves, in the AI mode
+ * @param found everything recognised, and the picture's [aspect] and the camera's [pitch]
  * @param skill what suits the picture, and its [angle]
  */
 class Sight(
     val hint: Hint, val subject: Detection?, val tilt: Float?, val luma: Double, val color: ColorAdvice, val lesson: Lesson?, val direction: Direction?, val tip: Hint?,
     val skill: SkillId?, val angle: Int, val plan: ShotPlan, val place: Place?, val coaching: Coaching?, val people: Int,
+    val bodies: List<Body>, val found: List<Detection>, val aspect: Float, val pitch: Float?,
 )
 
 data class Assists(val histogram: Boolean = false, val peaks: Boolean = false)
@@ -162,14 +166,24 @@ class FrameAnalyzer(
         val shots = plan.next(ShotPlanner.plan(scene, color.kind))
         if (mode() == CameraMode.AI && now - placedAt > 900 && motion.shake < .8f) { placedAt = now; places.next(engine.place(scene)) }
         val people = people(found)
-        val coaching = chosen()?.let { coach -> coach(coach, scene, people, tilt, turns, luma, if (turns % 2 == 0) h else w) }
+        val leading = chosen()
+        // While a pose is copied every movement counts; before that a look now and then is enough.
+        if (mode() != CameraMode.AI || people.isEmpty()) { bodies = emptyList(); parts = 0 }
+        else if (leading != null || now - posedAt > 400) {
+            posedAt = now
+            val read = people.take(leading?.shape?.figures?.size ?: 3).map { engine.body(scene, it) }
+            bodies = read.filter { it.at.size >= 3 }
+            parts = read.count { !it.hasFace }
+        }
+        val coaching = leading?.let { coach -> coach(coach, scene, people, tilt, turns, luma, if (turns % 2 == 0) h else w) }
         scene.release()
         val hint = say.next(hint(luma, tilt, lesson, direction))
         val high = subject?.let { thing -> seen.pitchDegrees?.let { CompositionCoach.angle(thing, it) } }.takeIf { goal == null }
         onAdvice(
             Sight(
                 hint, subject?.let { it.copy(box = onScreen(it.box)) }, tilt, luma, color, lesson?.let { Lesson(it.checks, it.subject?.let(::onScreen), it.frame?.let(::onScreen)) },
-                direction?.copy(target = direction.target?.let(::onScreen)), tip.next(high), fitting, best, shots, places.place, coaching, crowd.next(people.size),
+                direction?.copy(target = direction.target?.let(::onScreen)), tip.next(high), fitting, best, shots, places.place, coaching, crowd.next((people.size - parts).coerceAtLeast(0)),
+                bodies, found, aspect, seen.pitchDegrees,
             ),
         )
     }
@@ -178,19 +192,22 @@ class FrameAnalyzer(
     private val places = PlaceMemory()
     private var placedAt = 0L
     private val crowd = Steady(0, 4)
+    private var bodies = emptyList<Body>()
+    private var posedAt = 0L
+    /** How many of the people are only a hand or a leg. */
+    private var parts = 0
     private var saying = Steady(Say.COME_IN, 3)
     private var led: IdeaCoach? = null
 
     /** The people the photo is about, the largest first. */
     private fun people(found: List<Detection>): List<Box> {
-        val all = found.filter { it.isPerson && it.box.area > .006f }.map { it.box }.sortedByDescending { it.area }
+        val all = found.filter { it.isPerson && it.box.area > .006f && it.box.height > .15f }.map { it.box }.sortedByDescending { it.area }
         return all.filter { it.area > all.first().area * .3f }
     }
 
     /** @param kept the part of the preview's long or short side, whichever is upright now, that will be in the photo */
     private fun coach(coach: IdeaCoach, scene: Mat, people: List<Box>, tilt: Float?, turns: Int, luma: Double, kept: Float): Coaching {
         if (led !== coach) { led = coach; saying = Steady(Say.COME_IN, 3) }
-        val bodies = people.take(coach.shape.figures.size).map { engine.body(scene, it) }.filter { it.at.size >= 3 }
         val front = mirrored()
         val tall = kept * Surveyor.LONG_SIDE * if (turns % 2 == 0) 1f else .75f
         // The front camera looks the other way, and its focal length is not on the ring.

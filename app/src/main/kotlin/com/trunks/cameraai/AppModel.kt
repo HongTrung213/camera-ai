@@ -83,6 +83,8 @@ data class Settings(
     val aiShutter: Boolean = false,
     /** In the AI mode: go to the framing it found by zooming, and cut the photo to a better one afterwards. */
     val aiFrame: Boolean = false,
+    /** In the AI mode: show a pose or an angle as soon as the scene is recognised. */
+    val aiSuggest: Boolean = true,
 )
 
 /** [turns] is in clockwise quarter turns. A card has its two sides printed together on one sheet. */
@@ -173,7 +175,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             putString("shape", next.shape.name); putString("look", next.look.name)
             putBoolean("stamp", next.stamp); putBoolean("raw", next.raw); putFloat("aperture", next.aperture); putString("bokeh", next.bokeh.name)
-            putFloat("strength", next.strength); putBoolean("aiColors", next.aiAuto); putBoolean("proHistogram", next.proHistogram); putBoolean("trails", next.trails); putBoolean("aiShutter", next.aiShutter); putBoolean("aiCuts", next.aiFrame)
+            putFloat("strength", next.strength); putBoolean("aiColors", next.aiAuto); putBoolean("proHistogram", next.proHistogram); putBoolean("trails", next.trails); putBoolean("aiShutter", next.aiShutter); putBoolean("aiCuts", next.aiFrame); putBoolean("aiSuggest", next.aiSuggest)
         }
     }
 
@@ -191,7 +193,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             Look.entries.find { it.name == prefs.getString("look", null) } ?: d.look,
             prefs.getBoolean("stamp", d.stamp), prefs.getBoolean("raw", d.raw), prefs.getFloat("aperture", d.aperture),
             Bokeh.entries.find { it.name == prefs.getString("bokeh", null) } ?: d.bokeh,
-            prefs.getFloat("strength", d.strength), prefs.getBoolean("proHistogram", d.proHistogram), prefs.getBoolean("aiColors", d.aiAuto), prefs.getBoolean("trails", d.trails), prefs.getBoolean("aiShutter", d.aiShutter), prefs.getBoolean("aiCuts", d.aiFrame),
+            prefs.getFloat("strength", d.strength), prefs.getBoolean("proHistogram", d.proHistogram), prefs.getBoolean("aiColors", d.aiAuto), prefs.getBoolean("trails", d.trails), prefs.getBoolean("aiShutter", d.aiShutter), prefs.getBoolean("aiCuts", d.aiFrame), prefs.getBoolean("aiSuggest", d.aiSuggest),
         )
     }
 

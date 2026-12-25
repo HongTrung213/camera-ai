@@ -144,6 +144,28 @@ class ScreensTest {
         rule.onNodeWithText("Hạ máy xuống ngang hông").assertIsDisplayed()
     }
 
+    @Test fun ai_proposes_a_pose() {
+        var next = 0
+        val steps = linkedMapOf(Step.PEOPLE to true, Step.HEIGHT to false, Step.DISTANCE to false, Step.PLACE to true, Step.POSE to false)
+        val order = Ideas.suggest(Place.STREET, 1, false).let { all -> all.filter { it.pose == "collar" } + all.filter { it.pose != "collar" } }
+        show("ai_offer") {
+            CameraContent(ai(Place.STREET).copy(idea = coach("collar"), offered = true, order = order, people = 1, coaching = Coaching(steps, Say.STEP_BACK, 1f, Standpoint(.93f, 1.8f), .4f)), CameraActions(nextPose = { next++ }), startTab = AiTab.ANGLES) { Scene("astronaut") }
+        }
+        rule.onNodeWithText("Thấy 1 người. Hợp dáng: Chỉnh cổ áo").assertIsDisplayed()
+        rule.onNodeWithText("Dáng khác").performClick()
+        assertEquals(1, next)
+    }
+
+    @Test fun ai_proposes_an_angle() {
+        val view = PickedAngle(SkillId.FOOD, 0)
+        val lesson = SkillCoach.teach(view.way.goal, com.trunks.cameraai.imaging.Scene(listOf(cup), 1f, 120.0, 0f, -10f))
+        show("ai_offer_way") { CameraContent(ai(Place.CAFE).copy(angle = view, offered = true, lesson = lesson, hint = lesson.hint, subject = cup.box), CameraActions()) { Scene("coffee") } }
+        rule.onNodeWithText("Chưa thấy người. Hợp góc: 45°").assertIsDisplayed()
+    }
+
+    @Test fun ai_three() = show("ai_three") { CameraContent(ai(Place.HOME).copy(idea = coach("three"), offered = true, people = 3), CameraActions()) { Scene("coffee") } }
+    @Test fun ai_selfie_pair() = show("ai_selfie2") { CameraContent(ai(Place.SEA).copy(idea = coach("selfie2"), offered = true, people = 2, front = true), CameraActions()) { Scene("coffee") } }
+
     @Test fun ai_asks_for_a_lens() {
         var used = 0
         val steps = linkedMapOf(Step.PEOPLE to true, Step.HEIGHT to true, Step.DISTANCE to false, Step.PLACE to true, Step.POSE to true)

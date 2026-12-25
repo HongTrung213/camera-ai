@@ -106,6 +106,78 @@ class IdeasTest {
         assertEquals(Ideas.ALL.count { !it.selfie }, Ideas.suggest(null, 0, false).size)
     }
 
+    private fun goals(id: SkillId) = when (id) {
+        SkillId.FOOD -> listOf(Goal(Wanted.TABLE, -60f..-30f), Goal(Wanted.TABLE, -90f..-76f))
+        SkillId.PRODUCT -> listOf(Goal(Wanted.ANY, -34f..-10f))
+        else -> listOf(Goal(Wanted.NOTHING, -10f..10f))
+    }
+
+    private fun people(vararg poses: String) = view(poses.flatMap { shapes.getValue(it).figures }, .9f, 4f, -8f, 23f).bodies
+
+    /** Shows [glance] for some time, in steps like those of the camera. */
+    private fun Proposer.watch(glance: Glance, from: Long, millis: Long): Proposal? { for (t in from..from + millis step 100) next(glance, t); return now }
+
+    @Test fun `proposes a pose as soon as somebody is there`() {
+        val it = Proposer(shapes, ::goals)
+        val empty = Glance(Place.SEA, 0)
+        val one = Glance(Place.SEA, 1, people("pocket"))
+        assertEquals(SkillId.LANDSCAPE, (it.watch(empty, 0, 1000) as Proposal.Way).id)
+        val pose = it.watch(one, 1100, 600) as Proposal.Pose
+        assertTrue("$pose", Place.SEA in pose.idea.places && pose.idea.people == 1)
+        // Missed for a second: nothing changes. Gone for good: back to the view.
+        assertEquals(pose, it.watch(empty, 1800, 1000))
+        assertEquals(pose, it.watch(one, 2900, 1000))
+        assertTrue(it.watch(empty, 4000, 3000) is Proposal.Way)
+        val pair = it.watch(Glance(Place.SEA, 2, people("face2")), 7100, 600) as Proposal.Pose
+        assertEquals(2, pair.idea.people)
+        assertTrue(it.watch(Glance(Place.SEA, 5), 7800, 3000).let { p -> p is Proposal.Way && p.id == SkillId.GROUP })
+    }
+
+    @Test fun `poses suit whether the person sits`() {
+        fun pose(place: Place?, front: Boolean, vararg who: String) = (Proposer(shapes, ::goals).watch(Glance(place, people(*who).size, people(*who), front = front), 0, 3500) as Proposal.Pose).idea.pose
+        assertTrue(pose(Place.STREET, false, "crouch") in setOf("steps", "crouch"))
+        assertTrue(pose(Place.STREET, false, "pocket") !in setOf("steps", "crouch"))
+        val face = Body(mapOf(Joint.HEAD to Spot(.5f, .35f), Joint.LEFT_SHOULDER to Spot(.3f, .65f), Joint.RIGHT_SHOULDER to Spot(.7f, .65f)))
+        assertEquals("jaw", (Proposer(shapes, ::goals).watch(Glance(Place.SEA, 1, listOf(face)), 0, 1000) as Proposal.Pose).idea.pose)
+        assertEquals("three", pose(Place.HOME, false, "three"))
+        assertEquals("selfie", pose(null, true, "pocket"))
+        assertEquals("selfie2", pose(Place.SEA, true, "face2"))
+    }
+
+    @Test fun `leaves the choice to the user`() {
+        val it = Proposer(shapes, ::goals)
+        val empty = Glance(Place.STREET, 0)
+        val one = Glance(Place.STREET, 1, people("pocket"))
+        val first = it.watch(one, 0, 1000) as Proposal.Pose
+        it.another()
+        val second = it.watch(one, 1100, 5000) as Proposal.Pose
+        assertTrue(second.idea != first.idea && second.idea.people == 1 && it.byHand)
+        // The model walks over to the spot.
+        assertEquals(second, it.watch(empty, 6200, 6000))
+        assertTrue(it.watch(empty, 12300, 14000) !is Proposal.Pose)
+        // Tapped away: quiet until the scene is another one.
+        it.watch(one, 27000, 1000)
+        it.pick(null)
+        assertNull(it.watch(one, 28100, 9000))
+        assertTrue(it.watch(empty, 37200, 3000) is Proposal.Way)
+        // Chosen before anybody is there.
+        val own = Proposal.Pose(Ideas.ALL.first { i -> i.pose == "wall" }, Ideas.ALL)
+        it.pick(own)
+        assertEquals(own, it.watch(empty, 40300, 30000))
+        assertEquals(own, it.watch(one, 70400, 5000))
+    }
+
+    @Test fun `asks for food only when there is some`() {
+        val cup = Detection(Box(.3f, .3f, .6f, .6f), 41, .9f)
+        assertEquals(SkillId.BUILDING, (Proposer(shapes, ::goals).watch(Glance(Place.CAFE, 0, pitch = -40f), 0, 3000) as Proposal.Way).id)
+        assertNull(Proposer(shapes, ::goals).watch(Glance(null, 0), 0, 3000))
+        assertEquals(Proposal.Way(SkillId.FOOD, 0), Proposer(shapes, ::goals).watch(Glance(Place.CAFE, 0, pitch = -40f, found = listOf(cup)), 0, 3000))
+        // Whoever goes over to another good angle is helped there.
+        val it = Proposer(shapes, ::goals)
+        it.watch(Glance(Place.CAFE, 0, pitch = -40f, found = listOf(cup)), 0, 1000)
+        assertEquals(Proposal.Way(SkillId.FOOD, 1), it.watch(Glance(Place.CAFE, 0, pitch = -85f, found = listOf(cup)), 1100, 3000))
+    }
+
     @Test fun `finds the joints of a person`() = BodyReader(File(models, "body.onnx").readBytes()).use { reader ->
         val photo = ImagingTest.sample("astronaut")
         val person = ImagingTest.detector().use { d -> d.detect(photo).first { it.isPerson }.box }

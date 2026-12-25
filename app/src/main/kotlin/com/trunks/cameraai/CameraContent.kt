@@ -153,9 +153,12 @@ data class CameraUi(
     /** Clockwise quarter turns of the phone. */
     val turns: Int = 0,
     val poses: Map<String, PoseShape> = emptyMap(),
-    /** The pose and the angle the user picked in the AI mode; never both. */
+    /** The pose or the angle to copy in the AI mode; never both. */
     val idea: IdeaCoach? = null,
     val angle: PickedAngle? = null,
+    /** Whether the app chose that pose or angle, and the poses in the order in which they suit. */
+    val offered: Boolean = false,
+    val order: List<Idea> = emptyList(),
     val coaching: Coaching? = null,
     val task: String? = null,
     val message: String? = null,
@@ -166,7 +169,7 @@ class CameraActions(
     val timer: () -> Unit = {}, val settings: (Settings) -> Unit = {}, val pick: () -> Unit = {}, val openLast: () -> Unit = {},
     val openPages: () -> Unit = {}, val focal: (Int) -> Unit = {}, val zoom: (Float, Boolean) -> Unit = { _, _ -> }, val manual: (Manual) -> Unit = {},
     val takeColor: (ColorAdvice?) -> Unit = {}, val skill: (SkillId, Int) -> Unit = { _, _ -> }, val endSkill: () -> Unit = {}, val resetEv: () -> Unit = {},
-    val idea: (Idea?) -> Unit = {}, val flipPose: () -> Unit = {}, val angle: (PickedAngle?) -> Unit = {}, val place: (Place?) -> Unit = {},
+    val idea: (Idea?) -> Unit = {}, val flipPose: () -> Unit = {}, val nextPose: () -> Unit = {}, val angle: (PickedAngle?) -> Unit = {}, val place: (Place?) -> Unit = {},
     val reach: () -> Unit = {},
 )
 
@@ -192,6 +195,8 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
     var fresh by remember(ui.skill?.way) { mutableStateOf(true) }
     LaunchedEffect(ui.skill?.way, ui.idea?.idea, ui.angle) { fresh = true; delay(7000); fresh = false }
     var tab by remember { mutableStateOf(startTab) }
+    // Poses for people, angles for everything else; but whoever is choosing colours goes on doing so.
+    LaunchedEffect(ui.offered, ui.idea != null, ui.angle != null) { if (ui.offered && tab != AiTab.COLORS) tab = if (ui.idea != null) AiTab.POSES else AiTab.ANGLES }
     var options by remember { mutableStateOf(false) }
     var skills by remember { mutableStateOf(false) }
     /** The zoom ring is in use, so the notes above it step aside. */
@@ -246,11 +251,13 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                                 }
                                 if (!zooming) {
                                     if (ui.skill != null && info && (fresh || ui.hint != Hint.GOOD)) SkillTip(ui.skill.way)
+                                    if (ui.offered && ui.idea == null && info && fresh) Offer(ui)
                                     if (ui.angle != null && info && (fresh || ui.hint != Hint.GOOD)) SkillTip(ui.angle.way)
                                     if (ui.idea != null && info) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.Bottom) {
                                         SideView(ui.idea, ui.coaching, shown < 300.dp)
-                                        FlipPose(actions.flipPose)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FlipPose(actions.flipPose); NextPose(actions.nextPose) }
                                     }
+                                    if (ui.offered && ui.idea != null && info && fresh) Offer(ui)
                                     if (ui.idea != null && info && (fresh || ui.coaching?.say == Say.COPY_POSE)) OverlayText(stringResource(ui.idea.idea.how), Color.White)
                                     if (ui.mode == CameraMode.LONG) TrailsSwitch(ui.settings, actions.settings)
                                     // One more idea, but not while the user is busy with the first.
