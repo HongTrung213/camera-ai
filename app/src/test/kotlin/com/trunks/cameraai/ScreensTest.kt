@@ -28,6 +28,7 @@ import com.trunks.cameraai.imaging.ColorAdvice
 import com.trunks.cameraai.imaging.ColorParams
 import com.trunks.cameraai.imaging.Corner
 import com.trunks.cameraai.imaging.Detection
+import com.trunks.cameraai.imaging.Direction
 import com.trunks.cameraai.imaging.FocalAdvice
 import com.trunks.cameraai.imaging.FocalReason
 import com.trunks.cameraai.imaging.Hint
@@ -38,6 +39,7 @@ import com.trunks.cameraai.imaging.ScanStyle
 import com.trunks.cameraai.imaging.SceneKind
 import com.trunks.cameraai.imaging.SkillCoach
 import com.trunks.cameraai.imaging.SkillId
+import com.trunks.cameraai.imaging.Stage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -71,7 +73,7 @@ class ScreensTest {
                 CameraActions(),
             ) { Scene("astronaut") }
         }
-        rule.onNodeWithText("Góc đẹp, chụp thôi").assertIsDisplayed()
+        rule.onNodeWithText("Khung đẹp, chụp thôi").assertIsDisplayed()
     }
 
     @Test fun camera_tilted() {
@@ -114,10 +116,49 @@ class ScreensTest {
         return LookThumbs().make(photo)
     }
 
+    private fun way(to: Box, centred: Boolean = false, chosen: Int = 0) = Direction(Stage.GUIDING, Hint.PAN_RIGHT, to, listOf(to, to, to), chosen, 1, 1 / to.width, centred)
+
+    /** Parts of the picture as the assistant offers them. */
+    private fun choices(name: String) = listOf(.25f, .05f, .15f).map { x -> sample(name).let { Bitmap.createBitmap(it, (it.width * x).toInt(), 0, (it.width * .6f).toInt(), (it.height * .85f).toInt()) } }
+
+    @Test fun ai_shows_the_way() {
+        var chosen = -1
+        show("ai_way") {
+            CameraContent(
+                CameraUi(
+                    mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.PAN_RIGHT, direction = way(Box(.24f, .02f, .96f, .74f)), choices = choices("astronaut"), suggestedSkill = SkillId.PORTRAIT,
+                    color = ColorAdvice(SceneKind.PERSON, ColorParams(exposure = .3f, warmth = .2f), Look.PORTRAIT_FILM),
+                ), CameraActions(choose = { chosen = it }),
+            ) { Scene("astronaut") }
+        }
+        rule.onNodeWithText("Đưa chấm cam vào vòng tròn").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Khung 2").performClick()
+        assertEquals(1, chosen)
+    }
+
+    @Test fun ai_is_nearly_there() {
+        var reached = false
+        show("ai_near") {
+            CameraContent(
+                CameraUi(
+                    mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.MOVE_CLOSER, direction = way(Box(.15f, .13f, .87f, .85f), true, 1), choices = choices("coffee"), suggestedSkill = SkillId.FOOD,
+                    color = ColorAdvice(SceneKind.FOOD, ColorParams(exposure = .2f), Look.VIVID),
+                ), CameraActions(reach = { reached = true }),
+            ) { Scene("coffee") }
+        }
+        rule.onNodeWithText("Lại gần hoặc phóng", substring = true).performClick()
+        assertTrue(reached)
+    }
+
+    @Test fun ai_options() {
+        show("ai_options") { AiOptions(Settings()) {} }
+        rule.onNodeWithText("Tự lấy khung đẹp").assertIsDisplayed()
+    }
+
     @Test fun camera_ai_auto() = show("camera_ai_auto") {
         CameraContent(
             CameraUi(
-                mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.LOWER_TO_EYES, subject = Box(.12f, .03f, .85f, .98f), tilt = 0f,
+                mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.GOOD, tip = Hint.LOWER_TO_EYES, subject = Box(.12f, .03f, .85f, .98f), tilt = 0f,
                 color = ColorAdvice(SceneKind.PERSON, ColorParams(exposure = .3f, warmth = .2f), Look.PORTRAIT_FILM), focal = FocalAdvice(75, FocalReason.FACE_SHAPE),
             ),
             CameraActions(),
@@ -130,7 +171,7 @@ class ScreensTest {
         show("camera_ai_suggest") {
             CameraContent(
                 CameraUi(
-                    mode = CameraMode.AI, settings = Settings(aiAuto = false), stops = stops, zoom = zoom, mm = 23f, hint = Hint.LOOK_DOWN, subject = Box(.12f, .1f, .85f, .7f),
+                    mode = CameraMode.AI, settings = Settings(aiAuto = false), stops = stops, zoom = zoom, mm = 23f, hint = Hint.SEARCHING, subject = Box(.12f, .1f, .85f, .7f),
                     color = ColorAdvice(SceneKind.FOOD, ColorParams(exposure = .3f, contrast = .2f), Look.WARM_FILM), focal = FocalAdvice(50, FocalReason.LESS_STRETCH),
                 ),
                 CameraActions(takeColor = { taken = it }, focal = { mm = it }),
@@ -196,7 +237,7 @@ class ScreensTest {
     }
 
     @Test fun camera_target() = show("camera_target") {
-        CameraContent(CameraUi(hint = Hint.PAN_RIGHT, subject = Box(.6f, .2f, .98f, .7f), target = Box(.667f, .45f, .667f, .45f), stops = stops, zoom = zoom, mm = 23f, suggested = Look.WARM_FILM, tilt = 0f), CameraActions()) { Scene("coffee") }
+        CameraContent(CameraUi(hint = Hint.PAN_RIGHT, direction = way(Box(.26f, .16f, .98f, .88f)), stops = stops, zoom = zoom, mm = 23f, suggested = Look.WARM_FILM, tilt = 0f), CameraActions()) { Scene("coffee") }
     }
 
     @Test fun camera_card() = show("camera_card") {
@@ -427,20 +468,6 @@ class ScreensTest {
         assertTrue(ended)
     }
 
-    @Test fun ai_teaches_the_angle() {
-        val active = using(SkillId.FOOD)
-        val box = Box(.05f, .1f, .8f, .75f)
-        show("ai_skill") {
-            CameraContent(
-                CameraUi(
-                    mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.POINT_LOWER, subject = box, lesson = lesson(active, box, -12f), suggestedSkill = SkillId.FOOD, plan = com.trunks.cameraai.imaging.ShotPlan.HDR,
-                    focal = FocalAdvice(50, FocalReason.LESS_STRETCH), color = ColorAdvice(SceneKind.FOOD, ColorParams(exposure = .2f), Look.VIVID),
-                ), CameraActions(),
-            ) { Scene("coffee") }
-        }
-        rule.onNodeWithText("Món ăn · 45° · Rực rỡ").assertIsDisplayed()
-    }
-
     private fun shaped(shape: Shape) = CameraUi(settings = Settings(shape = shape), stops = stops, zoom = zoom, mm = 23f, thumbs = thumbs("coffee"), hint = Hint.GOOD, subject = Box(.3f, .1f, .7f, .6f), tilt = 0f)
     @Test fun shape_full() = show("shape_full") { CameraContent(shaped(Shape.FULL), CameraActions()) { Scene("coffee") } }
     @Test fun shape_wide() = show("shape_16_9") { CameraContent(shaped(Shape.SIXTEEN_NINE), CameraActions()) { Scene("coffee") } }
@@ -449,7 +476,7 @@ class ScreensTest {
     @Test fun shape_choice() {
         var shape = Shape.FOUR_THREE
         rule.setContent { CameraAiTheme { Surface(Modifier.fillMaxSize()) { CameraContent(shaped(Shape.SQUARE), CameraActions(settings = { shape = it.shape })) { Scene("coffee") } } } }
-        rule.onNodeWithText("Tỉ lệ").performClick()
+        rule.onNodeWithContentDescription("Tỉ lệ").performClick()
         rule.onRoot().captureRoboImage("build/screens/shape_choice.png", RoborazziOptions())
         rule.onNodeWithText("Full").performClick()
         assertEquals(Shape.FULL, shape)

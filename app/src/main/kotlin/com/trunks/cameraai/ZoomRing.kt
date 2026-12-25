@@ -4,6 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -100,7 +103,7 @@ fun ZoomBar(scale: ZoomScale, mm: Float, open: Boolean, onOpen: (Boolean) -> Uni
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (open) Ring(scale, mm)
-        Row(Modifier.widthIn(max = 54.dp * scale.quick.size).background(Shade, RoundedCornerShape(24.dp)).padding(3.dp)) {
+        Row(Modifier.widthIn(max = 52.dp * scale.quick.size).height(46.dp).background(Shade, RoundedCornerShape(23.dp)).padding(3.dp)) {
             val current = scale.quick.lastOrNull { it <= mm * 1.02f } ?: scale.quick.first()
             scale.quick.forEach { stop ->
                 val on = stop == current
@@ -108,12 +111,12 @@ fun ZoomBar(scale: ZoomScale, mm: Float, open: Boolean, onOpen: (Boolean) -> Uni
                 // The chosen step shows the exact zoom, also in between two steps.
                 val shown = if (on) mm else stop
                 Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(21.dp)).background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
-                        .selectable(on, role = Role.RadioButton) { change(stop, true) }.padding(vertical = 5.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .selectable(on, role = Role.RadioButton) { change(stop, true) },
+                    Arrangement.Center, Alignment.CenterHorizontally,
                 ) {
                     Text(scale.label(shown) + if (on) "×" else "", color = tone, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text("${shown.roundToInt()}mm", color = tone.copy(alpha = .8f), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
+                    if (on) Text("${shown.roundToInt()}mm", color = tone, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1)
                 }
             }
         }

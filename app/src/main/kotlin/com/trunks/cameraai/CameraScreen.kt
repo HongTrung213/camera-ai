@@ -70,16 +70,17 @@ import com.trunks.cameraai.imaging.ExposureScale
 import com.trunks.cameraai.imaging.FocalAdvice
 import com.trunks.cameraai.imaging.FocalCoach
 import com.trunks.cameraai.imaging.Hint
-import com.trunks.cameraai.imaging.HintStabilizer
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Optics
 import com.trunks.cameraai.imaging.ShotPlan
+import com.trunks.cameraai.imaging.Stage
 import com.trunks.cameraai.imaging.Steady
 import com.trunks.cameraai.imaging.SteadyTrigger
 import com.trunks.cameraai.imaging.ZoomScale
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -304,6 +305,20 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     val zoomScale = remember(lenses, front) { if (front) null else ZoomScale.of(lenses) }
     val stopsNow by rememberUpdatedState(stops)
     val mmNow by rememberUpdatedState(mm)
+    val lensNow by rememberUpdatedState(lenses.find { it.cameraId == cameraId })
+    var watcher by remember { mutableStateOf<FrameAnalyzer?>(null) }
+
+    /** Zooms gently to the size of the framing the user is being led to. */
+    suspend fun reach(times: Float) {
+        val lens = lensNow ?: return
+        val from = mmNow
+        val to = (from * times).coerceIn(lens.minMm, lens.maxMm)
+        for (i in 1..REACH_STEPS) {
+            mm = from * (to / from).pow(i / REACH_STEPS.toFloat())
+            controller.zoom(mm / lens.mainMm)
+            delay(30)
+        }
+    }
 
     LaunchedEffect(Unit) {
         try {
@@ -320,30 +335,29 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
         else -> ShotKind.BEST
     }
     LaunchedEffect(front, cameraId, kind) {
-        val stabilizer = HintStabilizer(Hint.GOOD, 3)
         val focalSteady = Steady<FocalAdvice?>(null, 5)
         val trigger = SteadyTrigger()
         val main = ContextCompat.getMainExecutor(context)
         val analyzer = FrameAnalyzer(
             model.engine, motion, { model.mode.value }, { front }, { model.skill.value?.way?.goal }, { settingsNow.shape.on(screenNow) },
+            coach = { settingsNow.coach },
+            canZoom = { !front && lensNow.let { it != null && mmNow < it.maxMm * .95f } },
+            onChoices = { made -> main.execute { live = live.copy(choices = made) } },
             onAdvice = { sight ->
-                val seen = sight.advice.hint
-                val dark = model.mode.value.let { it == CameraMode.NIGHT || it == CameraMode.LONG }
-                // Shaking and bad light spoil a photo from any angle.
-                val hint = stabilizer.next(sight.lesson?.hint?.takeIf { seen != Hint.HOLD_STILL && seen != Hint.TOO_BRIGHT && (seen != Hint.TOO_DARK || dark) } ?: seen)
                 main.execute {
                     controller.follow(sight.luma)
-                    val focal = focalSteady.next(FocalCoach.suggest(sight.advice.subject, sight.color.kind, mmNow, stopsNow))
+                    val focal = focalSteady.next(FocalCoach.suggest(sight.subject, sight.color.kind, mmNow, stopsNow))
                     live = live.copy(
-                        hint = hint, subject = if (sight.lesson != null) sight.lesson.subject else sight.subject, target = sight.target.takeIf { sight.lesson == null }, tilt = sight.advice.tiltDegrees, suggested = sight.color.look, page = null,
-                        color = sight.color, focal = focal, lesson = sight.lesson, suggestedSkill = sight.skill, suggestedAngle = sight.angle, plan = sight.plan,
+                        hint = sight.hint, subject = sight.lesson?.subject ?: sight.subject?.box, tilt = sight.tilt, suggested = sight.color.look, page = null,
+                        color = sight.color, focal = focal, lesson = sight.lesson, direction = sight.direction, tip = sight.tip,
+                        suggestedSkill = sight.skill, suggestedAngle = sight.angle, plan = sight.plan,
                     )
                 }
             },
             onPage = { page ->
                 val steady = trigger.next(page)
                 main.execute {
-                    live = live.copy(page = page, subject = null, target = null, hint = null, tilt = null, histogram = null, peaks = null)
+                    live = live.copy(page = page, subject = null, direction = null, tip = null, hint = null, tilt = null, histogram = null, peaks = null)
                     if (steady && settingsNow.autoScan && model.mode.value == CameraMode.DOCUMENT) shootNow()
                 }
             },
@@ -352,6 +366,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             wantsThumbs = { model.skill.value != null || model.mode.value.hasLooks || model.mode.value == CameraMode.MANUAL },
             onThumbs = { made -> main.execute { thumbs = made } },
         )
+        watcher = analyzer
         try {
             controller.open(owner, front, cameraId, kind, analyzer)
             opened++
@@ -376,10 +391,18 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
         if (!front) way.goal.mm?.let { wanted -> stops.minByOrNull { abs(it - wanted) }?.let { goTo(it.toFloat()) } }
     }
     LaunchedEffect(flash, canFlash, opened) { controller.capture?.flashMode = if (flash && canFlash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF }
-    LaunchedEffect(live.hint) { if (settings.coach && live.hint == Hint.GOOD && live.subject != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-    // Fires once each time the angle becomes right and stays so for a moment.
-    val ready = mode == CameraMode.AI && settings.aiShutter && live.hint == Hint.GOOD && live.lesson != null
-    LaunchedEffect(ready) { if (ready) { delay(900); if (countdown == 0) shootNow() } }
+    LaunchedEffect(live.hint) { if (settings.coach && live.hint == Hint.GOOD && (live.subject != null || live.direction?.let { it.found > 0 } == true)) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    // Fires once each time the framing becomes right and stays so for a moment.
+    val ready = mode == CameraMode.AI && settings.aiShutter && live.hint == Hint.GOOD
+    LaunchedEffect(ready) {
+        if (!ready) return@LaunchedEffect
+        delay(900)
+        // Not of just anything: there must be a subject, or a framing the user was led to.
+        if (countdown == 0 && (live.subject != null || live.direction?.let { it.found > 0 } == true)) shootNow()
+    }
+    // The hand brings the target to the middle, and the assistant does the rest.
+    val near = live.direction?.let { it.stage == Stage.GUIDING && it.centred && it.zoom !in .92f..1.09f } == true
+    LaunchedEffect(near, live.direction?.found) { if (near && mode == CameraMode.AI && settings.aiFrame && !front && !busy) { delay(250); live.direction?.let { if (it.centred) reach(it.zoom) } } }
     LaunchedEffect(message) { if (message != null) { delay(3500); model.message.value = null } }
     LaunchedEffect(focusSpot, quickEv, manual.ev) { if (focusSpot != null) { delay(3000); focusSpot = null } }
 
@@ -410,6 +433,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             takeColor = { taken = it },
             skill = model::useSkill,
             resetEv = { quickEv = 0f },
+            choose = { watcher?.picked = it },
+            reach = { live.direction?.let { scope.launch { reach(it.zoom) } } },
             endSkill = { model.stopSkill(); quickEv = 0f },
         ),
     ) {
@@ -440,6 +465,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
         )
     }
 }
+
+private const val REACH_STEPS = 14
 
 /** Photos for one press of the shutter. The assistant decides for itself. */
 private val CameraMode.shots

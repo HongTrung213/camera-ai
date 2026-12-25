@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
-import com.trunks.cameraai.imaging.Advice
 import com.trunks.cameraai.imaging.Assist
 import com.trunks.cameraai.imaging.Box
 import com.trunks.cameraai.imaging.ColorAdvice
@@ -12,9 +11,12 @@ import com.trunks.cameraai.imaging.ColorGuide
 import com.trunks.cameraai.imaging.CompositionCoach
 import com.trunks.cameraai.imaging.Corner
 import com.trunks.cameraai.imaging.Detection
+import com.trunks.cameraai.imaging.Direction
+import com.trunks.cameraai.imaging.Director
 import com.trunks.cameraai.imaging.DocumentScanner
 import com.trunks.cameraai.imaging.Goal
 import com.trunks.cameraai.imaging.Hint
+import com.trunks.cameraai.imaging.HintStabilizer
 import com.trunks.cameraai.imaging.Lesson
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Quad
@@ -24,7 +26,9 @@ import com.trunks.cameraai.imaging.ShotPlan
 import com.trunks.cameraai.imaging.ShotPlanner
 import com.trunks.cameraai.imaging.SkillCoach
 import com.trunks.cameraai.imaging.SkillId
+import com.trunks.cameraai.imaging.Stage
 import com.trunks.cameraai.imaging.Steady
+import com.trunks.cameraai.imaging.SteadyEyes
 import com.trunks.cameraai.imaging.cropTo
 import com.trunks.cameraai.imaging.meanLuma
 import kotlin.math.abs
@@ -32,11 +36,21 @@ import org.opencv.android.Utils
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 
-/** What the coach sees, with boxes in the frame as shown on screen. [skill] and its [angle] are what
- * suits the picture. [target] is a point: a box without size. */
-class Sight(val advice: Advice, val subject: Box?, val target: Box?, val luma: Double, val color: ColorAdvice, val lesson: Lesson?, val skill: SkillId?, val angle: Int, val plan: ShotPlan)
+/**
+ * What the coach sees, with boxes in the frame as shown on screen.
+ *
+ * @param hint the one thing to do now
+ * @param direction the way to a better framing, when no fixed one was asked for
+ * @param tip another height or slant that would suit the subject
+ * @param skill what suits the picture, and its [angle]
+ */
+class Sight(
+    val hint: Hint, val subject: Detection?, val tilt: Float?, val luma: Double, val color: ColorAdvice, val lesson: Lesson?, val direction: Direction?, val tip: Hint?,
+    val skill: SkillId?, val angle: Int, val plan: ShotPlan,
+)
 
 data class Assists(val histogram: Boolean = false, val peaks: Boolean = false)
 class AssistFrame(val histogram: FloatArray?, val peaks: Bitmap?)
@@ -50,7 +64,12 @@ class FrameAnalyzer(
     private val goal: () -> Goal?,
     /** Shape of the photo, long side over short side. */
     private val ratio: () -> Float,
+    /** Whether the user wants advice, and whether the camera can still go closer. */
+    private val coach: () -> Boolean,
+    private val canZoom: () -> Boolean,
     private val onAdvice: (Sight) -> Unit,
+    /** Pictures of the framings to choose from, made once for each set. */
+    private val onChoices: (List<Bitmap>) -> Unit,
     private val onPage: (Quad?) -> Unit,
     private val assists: () -> Assists,
     private val onAssist: (AssistFrame) -> Unit,
@@ -67,6 +86,19 @@ class FrameAnalyzer(
     private val skill = Steady<SkillId?>(null, 5)
     private val angle = Steady(0, 4)
     private val plan = Steady(ShotPlan.ONE, 5)
+    private val director = Director(engine::rate)
+    private val eyes = SteadyEyes()
+    private val tip = Steady<Hint?>(null, 6)
+    private val say = HintStabilizer(Hint.SEARCHING, 3)
+    private var found = emptyList<Detection>()
+    private var detectedAt = 0L
+    private var lesson: Lesson? = null
+    private var taught: Goal? = null
+    private var choices = 0
+    private var crooked = false
+
+    /** Number of the framing the user tapped, until the next frame. */
+    @Volatile var picked = -1
 
     override fun analyze(image: ImageProxy) = image.use {
         val upright = it.toUprightRgb()
@@ -102,24 +134,65 @@ class FrameAnalyzer(
         shown.release()
         fun onScreen(box: Box) = box.turnedBack(turns).let { Box((1 - w) / 2 + it.left * w, (1 - h) / 2 + it.top * h, (1 - w) / 2 + it.right * w, (1 - h) / 2 + it.bottom * h) }
         val aspect = scene.cols() / scene.rows().toFloat()
-        val found = engine.detect(scene)
+        val now = SystemClock.elapsedRealtime()
+        // On the way to a framing only the mark on the screen has to keep up, so look at the things less often.
+        if (!guiding || now - detectedAt > 400) {
+            detectedAt = now
+            found = eyes.next(engine.detect(scene))
+        }
         val luma = meanLuma(scene)
         val seen = Scene(found, motion.roll, luma, motion.shake, motion.pitch.takeIf { !mirrored() })
-        val advice = CompositionCoach.advise(seen)
+        val subject = CompositionCoach.pickSubject(found)
+        val tilt = motion.roll?.let(CompositionCoach::tiltFromLevel)
         val color = color(scene, found)
         val fitting = skill.next(SkillCoach.suggest(color.kind, found, aspect))
         val best = fitting?.let { id -> angle.next(SkillCoach.bestAngle(id, id.skill.angles.map { it.goal }, found, seen.pitchDegrees)).coerceAtMost(id.skill.angles.lastIndex) } ?: 0
-        // The assistant teaches the angle it found; otherwise the user has chosen one.
-        val wanted = if (mode() == CameraMode.AI) fitting?.skill?.angles?.get(best)?.goal else goal()
-        val lesson = wanted?.let { SkillCoach.teach(it, seen, aspect) }?.let { Lesson(it.checks, it.subject?.let(::onScreen), it.frame?.let(::onScreen)) }
+        val goal = goal()
+        if (goal != taught) { taught = goal; lesson = null }
+        lesson = goal?.let { SkillCoach.teach(it, seen, aspect, lesson) }
+        // A skill with a place for the subject leads there; in all other cases look for the best framing.
+        val direction = if (goal?.frame != null || !coach()) null else {
+            picked.let { if (it >= 0) { picked = -1; director.pick(it, now) } }
+            director.next(scene, found, motion.shake, now, canZoom()).also {
+                if (it.found != choices) { choices = it.found; onChoices(pictures(scene, it.options)) }
+            }
+        }
+        guiding = direction?.stage == Stage.GUIDING
         val shots = plan.next(ShotPlanner.plan(scene, color.kind))
         scene.release()
-        val box = advice.subject?.box
-        // The guide to aim for, as a spot at the subject's own height.
-        val target = if (box != null && (advice.hint == Hint.PAN_LEFT || advice.hint == Hint.PAN_RIGHT)) {
-            advice.targetX?.let { onScreen(Box(it, box.centerY, it, box.centerY)) }
-        } else null
-        onAdvice(Sight(advice, box?.let(::onScreen), target, luma, color, lesson, fitting, best, shots))
+        val hint = say.next(hint(luma, tilt, lesson, direction))
+        val high = subject?.let { thing -> seen.pitchDegrees?.let { CompositionCoach.angle(thing, it) } }.takeIf { goal == null }
+        onAdvice(
+            Sight(
+                hint, subject?.let { it.copy(box = onScreen(it.box)) }, tilt, luma, color, lesson?.let { Lesson(it.checks, it.subject?.let(::onScreen), it.frame?.let(::onScreen)) },
+                direction?.copy(target = direction.target?.let(::onScreen)), tip.next(high), fitting, best, shots,
+            ),
+        )
+    }
+
+    private var guiding = false
+
+    /** The most important thing first: light, then how the phone is held, then the framing. */
+    private fun hint(luma: Double, tilt: Float?, lesson: Lesson?, direction: Direction?): Hint {
+        val mode = mode()
+        if (luma > 225) return Hint.TOO_BRIGHT
+        // These modes can do with little light.
+        if (luma < 38 && mode != CameraMode.AI && mode != CameraMode.NIGHT && mode != CameraMode.LONG) return Hint.TOO_DARK
+        lesson?.hint?.let { if (it != Hint.GOOD || direction == null) return it }
+        if (direction == null || direction.stage != Stage.READY || tilt == null) return direction?.hint ?: Hint.GOOD
+        // The AI mode puts small tilts right by itself.
+        val limit = if (mode == CameraMode.AI) 7f else 3f
+        crooked = abs(tilt) < 25 && abs(tilt) > if (crooked) limit - 1.5f else limit
+        return if (!crooked) direction.hint else if (tilt > 0) Hint.ROTATE_COUNTERCLOCKWISE else Hint.ROTATE_CLOCKWISE
+    }
+
+    private fun pictures(scene: Mat, parts: List<Box>): List<Bitmap> = parts.filter { it.left >= 0 && it.top >= 0 && it.right <= 1 && it.bottom <= 1 }.map { part ->
+        val area = scene.submat(part.toRect(scene.cols(), scene.rows()))
+        val small = Mat()
+        val scale = 220.0 / maxOf(area.cols(), area.rows())
+        Imgproc.resize(area, small, Size(area.cols() * scale, area.rows() * scale), 0.0, 0.0, Imgproc.INTER_AREA)
+        area.release()
+        small.toBitmap().also { small.release() }
     }
 
     /** Colour changes slowly, so it is worked out a few times a second and moves there gently. */

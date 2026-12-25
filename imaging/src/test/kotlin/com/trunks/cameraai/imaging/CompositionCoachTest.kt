@@ -7,26 +7,14 @@ class CompositionCoachTest {
     private fun thing(l: Float, t: Float, r: Float, b: Float, person: Boolean = false) =
         listOf(Detection(Box(l, t, r, b), if (person) 0 else 41, .9f))
 
-    private fun hint(d: List<Detection> = emptyList(), roll: Float? = 0f, luma: Double = 120.0, shake: Float = 0f, pitch: Float? = null) =
-        CompositionCoach.advise(Scene(d, roll, luma, shake, pitch)).hint
-
-    @Test fun `centred and level is good`() = assertEquals(Hint.GOOD, hint(thing(.3f, .3f, .7f, .7f)))
-    @Test fun `subject on a third is good`() = assertEquals(Hint.GOOD, hint(thing(.18f, .3f, .48f, .7f)))
-    @Test fun `subject far right asks to pan right`() = assertEquals(Hint.PAN_RIGHT, hint(thing(.7f, .3f, .98f, .7f)))
-    @Test fun `subject far left asks to pan left`() = assertEquals(Hint.PAN_LEFT, hint(thing(.02f, .3f, .3f, .7f)))
-    @Test fun `phone turned clockwise asks to turn back`() = assertEquals(Hint.ROTATE_COUNTERCLOCKWISE, hint(roll = 5f))
-    @Test fun `sideways and level is good`() = assertEquals(Hint.GOOD, hint(roll = 90.5f))
-    @Test fun `sideways and tilted is noticed`() = assertEquals(Hint.ROTATE_CLOCKWISE, hint(roll = -94f))
-    @Test fun `lying flat has no tilt`() = assertEquals(Hint.GOOD, hint(roll = null))
-    @Test fun `small subject asks to come closer`() = assertEquals(Hint.MOVE_CLOSER, hint(thing(.45f, .45f, .6f, .6f)))
-    @Test fun `person cut at both sides asks to step back`() = assertEquals(Hint.MOVE_BACK, hint(thing(0f, .1f, 1f, 1f, true)))
-    @Test fun `cut head asks to tilt up`() = assertEquals(Hint.TILT_UP, hint(thing(.3f, 0f, .7f, .9f, true)))
-    @Test fun `table under the cup is not the subject`() =
-        assertEquals(Hint.GOOD, hint(thing(.3f, .3f, .7f, .7f) + Detection(Box(0f, 0f, 1f, 1f), 60, .9f)))
-    @Test fun `light and shake come first`() {
-        assertEquals(Hint.TOO_DARK, hint(roll = 5f, luma = 20.0))
-        assertEquals(Hint.HOLD_STILL, hint(luma = 20.0, shake = 2f))
+    @Test fun `tilt is measured from the nearest side`() {
+        assertEquals(5f, CompositionCoach.tiltFromLevel(5f), .01f)
+        assertEquals(-4f, CompositionCoach.tiltFromLevel(-94f), .01f)
+        assertEquals(.5f, CompositionCoach.tiltFromLevel(90.5f), .01f)
     }
+
+    @Test fun `table under the cup is not the subject`() =
+        assertEquals(41, CompositionCoach.pickSubject(thing(.3f, .3f, .7f, .7f) + Detection(Box(0f, 0f, 1f, 1f), 60, .9f))?.classId)
 
     @Test fun `hint changes only after it is stable`() {
         val s = HintStabilizer(Hint.GOOD, 3)
@@ -37,14 +25,14 @@ class CompositionCoachTest {
     }
 
     @Test fun `angle suits the subject`() {
-        val face = thing(.3f, .1f, .7f, .8f, true)
-        assertEquals(Hint.LOWER_TO_EYES, hint(face, pitch = -40f))
-        assertEquals(Hint.GOOD, hint(face, pitch = -5f))
-        val cup = thing(.3f, .3f, .7f, .7f)
-        assertEquals(Hint.LOOK_DOWN, hint(cup, pitch = 0f))
-        assertEquals(Hint.GOOD, hint(cup, pitch = -45f))
-        assertEquals(Hint.FROM_ABOVE, hint(cup, roll = null, pitch = -70f))
-        assertEquals(Hint.GOOD, hint(cup, roll = null, pitch = -88f))
+        val face = thing(.3f, .1f, .7f, .8f, true).first()
+        assertEquals(Hint.LOWER_TO_EYES, CompositionCoach.angle(face, -40f))
+        assertEquals(null, CompositionCoach.angle(face, -5f))
+        val cup = thing(.3f, .3f, .7f, .7f).first()
+        assertEquals(Hint.LOOK_DOWN, CompositionCoach.angle(cup, 0f))
+        assertEquals(null, CompositionCoach.angle(cup, -45f))
+        assertEquals(Hint.FROM_ABOVE, CompositionCoach.angle(cup, -70f))
+        assertEquals(null, CompositionCoach.angle(cup, -88f))
     }
 
     @Test fun `focal length suits the subject`() {

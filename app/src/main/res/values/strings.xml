@@ -24,11 +24,11 @@
     <string name="hint_rotate_ccw">Xoay máy sang trái một chút</string>
     <string name="hint_move_back">Lùi lại một chút</string>
     <string name="hint_move_closer">Lại gần hơn</string>
-    <string name="hint_tilt_up">Hướng máy lên trên</string>
-    <string name="hint_tilt_down">Hướng máy xuống dưới</string>
-    <string name="hint_pan_left">Hướng máy sang trái</string>
-    <string name="hint_pan_right">Hướng máy sang phải</string>
-    <string name="hint_good">Góc đẹp, chụp thôi</string>
+    <string name="hint_tilt_up">Đưa máy lên trên</string>
+    <string name="hint_tilt_down">Đưa máy xuống dưới</string>
+    <string name="hint_pan_left">Đưa máy sang trái</string>
+    <string name="hint_pan_right">Đưa máy sang phải</string>
+    <string name="hint_good">Khung đẹp, chụp thôi</string>
     <string name="hint_find_page">Đưa cả trang giấy vào khung</string>
     <string name="hint_page_found">Đã thấy trang giấy</string>
 
@@ -164,7 +164,6 @@
     <string name="night_failed">Không ghép được, đã giữ lại một ảnh</string>
     <string name="mode_ai">AI</string>
     <string name="ai_auto">Tự chỉnh màu</string>
-    <string name="ai_suggest">Chỉ gợi ý</string>
     <string name="ai_looking">Đang xem cảnh…</string>
     <string name="ai_use">Dùng</string>
     <string name="ai_drop">Bỏ</string>
@@ -195,7 +194,6 @@
     <string name="scene_sunset">Hoàng hôn</string>
     <string name="scene_night">Ảnh tối</string>
     <string name="scene_other">Cảnh thường</string>
-    <string name="tip_none">Ánh sáng đã ổn</string>
     <string name="tip_brighter">sáng hơn</string>
     <string name="tip_darker">tối hơn</string>
     <string name="tip_warmer">ấm hơn</string>
@@ -310,4 +308,18 @@
     <string name="ink_blue">Mực xanh</string>
     <string name="ink_black">Mực đen</string>
     <string name="save_word">Xuất Word</string>
+    <string name="hint_searching">Giữ yên máy để AI tìm khung đẹp</string>
+    <string name="hint_nothing">Hướng máy vào thứ bạn muốn chụp</string>
+    <string name="reach_closer">Lại gần hoặc phóng %1$.1f×</string>
+    <string name="reach_back">Lùi lại để lấy đủ chủ thể</string>
+    <string name="framing">Khung %1$d</string>
+    <string name="ai_look">Màu %1$s</string>
+    <string name="ai_options">AI được tự làm gì</string>
+    <string name="ai_frame">Tự lấy khung đẹp</string>
+    <string name="ai_frame_why">Tự phóng tới khung AI chọn và cắt lại ảnh khi cần. Ảnh gốc luôn được giữ.</string>
+    <string name="ai_auto_why">Chỉnh sáng, màu và ghép HDR hoặc ảnh đêm. Tắt thì AI chỉ gợi ý màu.</string>
+    <string name="ai_shutter_why">Chụp ngay khi khung hình đã đẹp và máy giữ yên.</string>
+    <string name="ai_did_frame">cắt lại khung</string>
+    <string name="follow_dot">Đưa chấm cam vào vòng tròn</string>
+    <string name="also_try">Thử thêm: %1$s</string>
 </resources>

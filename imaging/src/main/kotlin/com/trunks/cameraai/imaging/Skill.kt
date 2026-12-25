@@ -33,36 +33,43 @@ object SkillCoach {
     private val TABLE = 39..55
     private val PETS = 14..23
 
-    /** @param aspect width of the picture over its height */
-    fun teach(goal: Goal, scene: Scene, aspect: Float = .75f): Lesson {
+    /**
+     * @param aspect width of the picture over its height
+     * @param before the lesson of the frame before; what was right stays right until it is clearly wrong
+     */
+    fun teach(goal: Goal, scene: Scene, aspect: Float = .75f, before: Lesson? = null): Lesson {
+        fun room(kind: CheckKind) = if (before?.checks?.any { it.kind == kind && it.ok } == true) 1.5f else 1f
         val subject = find(scene.detections, goal.wanted)
-        val frame = goal.frame?.let { place(it, subject, aspect) }
+        val frame = goal.frame?.let { place(it, subject, aspect, before?.frame) }
         val checks = ArrayList<Check>()
         scene.rollDegrees?.let(CompositionCoach::tiltFromLevel)?.let {
-            checks += Check(CheckKind.LEVEL, abs(it) < 2f, if (it > 0) Hint.ROTATE_COUNTERCLOCKWISE else Hint.ROTATE_CLOCKWISE)
+            checks += Check(CheckKind.LEVEL, abs(it) < 2f * room(CheckKind.LEVEL), if (it > 0) Hint.ROTATE_COUNTERCLOCKWISE else Hint.ROTATE_CLOCKWISE)
         }
         val pitch = scene.pitchDegrees
         if (goal.pitch != null && pitch != null) {
-            checks += Check(CheckKind.ANGLE, pitch in goal.pitch, if (pitch > goal.pitch.endInclusive) Hint.POINT_LOWER else Hint.POINT_HIGHER)
+            val more = (room(CheckKind.ANGLE) - 1) * 8
+            checks += Check(CheckKind.ANGLE, pitch in goal.pitch.start - more..goal.pitch.endInclusive + more, if (pitch > goal.pitch.endInclusive) Hint.POINT_LOWER else Hint.POINT_HIGHER)
         }
         if (frame != null) {
             if (subject == null) checks += Check(CheckKind.SIZE, false, Hint.FIND_SUBJECT) else {
                 val size = sqrt(subject.area / frame.area)
-                checks += Check(CheckKind.SIZE, size in .78f..1.28f, if (size < 1) Hint.MOVE_CLOSER else Hint.MOVE_BACK)
+                checks += Check(CheckKind.SIZE, size in .78f / sqrt(room(CheckKind.SIZE))..1.28f * sqrt(room(CheckKind.SIZE)), if (size < 1) Hint.MOVE_CLOSER else Hint.MOVE_BACK)
                 // Aiming the camera one way moves the subject the other way in the frame.
                 val dx = subject.centerX - frame.centerX
                 val dy = subject.centerY - frame.centerY
                 val hint = if (abs(dx) >= abs(dy)) (if (dx > 0) Hint.PAN_RIGHT else Hint.PAN_LEFT) else if (dy > 0) Hint.TILT_DOWN else Hint.TILT_UP
-                checks += Check(CheckKind.PLACE, abs(dx) < .09f && abs(dy) < .1f, hint)
+                checks += Check(CheckKind.PLACE, abs(dx) < .09f * room(CheckKind.PLACE) && abs(dy) < .1f * room(CheckKind.PLACE), hint)
             }
         }
         return Lesson(checks, subject, frame)
     }
 
-    private fun place(frame: Box, subject: Box?, aspect: Float): Box {
+    private fun place(frame: Box, subject: Box?, aspect: Float, before: Box?): Box {
         // The same shape takes less of the width in a wide picture.
         val half = (frame.width / 2 * .75f / aspect).coerceAtMost(.49f)
-        val mirrored = subject != null && abs(1 - frame.centerX - subject.centerX) < abs(frame.centerX - subject.centerX)
+        // The frame stays on its side unless the subject is clearly on the other one.
+        val stay = if (before == null || abs(before.centerX - .5f) < .02f) 0f else if ((before.centerX > .5f) == (frame.centerX > .5f)) .12f else -.12f
+        val mirrored = subject != null && abs(1 - frame.centerX - subject.centerX) + stay < abs(frame.centerX - subject.centerX)
         val x = (if (mirrored) 1 - frame.centerX else frame.centerX).coerceIn(half, 1 - half)
         return Box(x - half, frame.top, x + half, frame.bottom)
     }
@@ -122,6 +129,35 @@ object SkillCoach {
         SceneKind.NIGHT -> SkillId.NIGHT_CITY
         SceneKind.OTHER -> null
     }
+}
+
+/** Keeps the boxes of the detector calm: they move gently, and one that is missed for a moment stays. */
+class SteadyEyes {
+    private class Seen(var thing: Detection, var misses: Int = 0)
+    private var known = emptyList<Seen>()
+
+    fun next(found: List<Detection>): List<Detection> {
+        val left = found.toMutableList()
+        val kept = ArrayList<Seen>()
+        for (seen in known) {
+            val match = left.filter { it.classId == seen.thing.classId }.maxByOrNull { it.box.iou(seen.thing.box) }?.takeIf { it.box.iou(seen.thing.box) > .35f }
+            if (match != null) {
+                left -= match
+                seen.thing = match.copy(box = mix(seen.thing.box, match.box))
+                seen.misses = 0
+                kept += seen
+            } else if (++seen.misses <= PATIENCE) kept += seen
+        }
+        known = kept + left.map { Seen(it) }
+        return known.map { it.thing }
+    }
+
+    private fun mix(a: Box, b: Box): Box {
+        fun m(x: Float, y: Float) = x + (y - x) * .6f
+        return Box(m(a.left, b.left), m(a.top, b.top), m(a.right, b.right), m(a.bottom, b.bottom))
+    }
+
+    private companion object { const val PATIENCE = 4 }
 }
 
 object Burst {

@@ -2,6 +2,7 @@ package com.trunks.cameraai
 
 import android.content.Context
 import com.trunks.cameraai.imaging.Box
+import com.trunks.cameraai.imaging.Composer
 import com.trunks.cameraai.imaging.DeblurModel
 import com.trunks.cameraai.imaging.DepthModel
 import com.trunks.cameraai.imaging.Detection
@@ -27,9 +28,20 @@ class Engine(private val context: Context) {
 
     @Synchronized
     fun detect(rgb: Mat): List<Detection> {
-        val d = detector ?: ObjectDetector(context.assets.open("yolox_nano.onnx").use { it.readBytes() }).also { detector = it }
+        val d = detector ?: ObjectDetector(asset("yolox_nano.onnx")).also { detector = it }
         return d.detect(rgb)
     }
+
+    private var composer: Composer? = null
+
+    /** Marks for the composition of parts of a picture; see [Composer.rate]. */
+    @Synchronized
+    fun rate(rgb: Mat, parts: List<Box>): FloatArray {
+        val c = composer ?: Composer(asset("frame_body.onnx"), asset("frame_head.onnx")).also { composer = it }
+        return c.rate(rgb, parts)
+    }
+
+    private fun asset(name: String) = context.assets.open(name).use { it.readBytes() }
 
     /** Loads the network only while it is needed, because it takes a lot of memory. */
     suspend fun sharpen(rgb: Mat, area: Box?, onProgress: (Float) -> Unit): Mat = withContext(Dispatchers.Default) {

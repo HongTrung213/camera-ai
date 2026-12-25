@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -56,6 +57,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -174,16 +176,28 @@ fun Tile(name: String, value: String, lit: Boolean, modifier: Modifier = Modifie
     )
 }
 
-/** The switches on the display at the top, for every mode except manual. */
+/** The switches at the top, for every mode except manual. What is switched on is lit. */
 @Composable
 fun TopTiles(ui: CameraUi, actions: CameraActions, menu: Boolean, shapes: Boolean, onShapes: () -> Unit, onMenu: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        FlashTile(ui, actions, Modifier.weight(1f))
-        TimerTile(ui, actions, Modifier.weight(1f))
-        if (!ui.mode.isScan) ShapeTile(ui, shapes, Modifier.weight(1f), onShapes)
-        MenuTile(menu, Modifier.weight(1f), onMenu)
+    Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        TopKey(stringResource(R.string.fn_flash), state(ui.flash), ui.flash, actions.flash) { Icon(painterResource(if (ui.flash) R.drawable.ic_flash else R.drawable.ic_flash_off), null, Modifier.size(23.dp), it) }
+        val timer = if (ui.timer == 0) state(false) else stringResource(R.string.timer_on, ui.timer)
+        TopKey(stringResource(R.string.timer_off), timer, ui.timer > 0, actions.timer) { tone ->
+            Icon(painterResource(R.drawable.ic_timer), null, Modifier.size(23.dp), tone)
+            if (ui.timer > 0) Text(timer, color = tone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (!ui.mode.isScan) TopKey(stringResource(R.string.fn_shape), ui.settings.shape.label, shapes, onShapes) { tone ->
+            Text(ui.settings.shape.label, Modifier.border(1.6.dp, tone, RoundedCornerShape(6.dp)).padding(7.dp, 2.dp), tone, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold)
+        }
+        TopKey(stringResource(R.string.menu), stringResource(if (menu) R.string.menu_close else R.string.fn_open), menu, onMenu) { Icon(painterResource(R.drawable.ic_tune), null, Modifier.size(23.dp), it) }
     }
 }
+
+@Composable
+private fun TopKey(name: String, value: String, lit: Boolean, onClick: () -> Unit, content: @Composable (Color) -> Unit) = Row(
+    Modifier.height(48.dp).widthIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = name; stateDescription = value }.padding(horizontal = 6.dp),
+    Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+) { content(if (lit) MaterialTheme.colorScheme.primary else Color.White) }
 
 /** All shapes at once, each drawn as it will be. */
 @Composable

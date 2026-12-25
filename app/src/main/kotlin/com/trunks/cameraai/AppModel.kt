@@ -11,10 +11,13 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.trunks.cameraai.imaging.Bokeh
+import com.trunks.cameraai.imaging.Box
 import com.trunks.cameraai.imaging.Burst
 import com.trunks.cameraai.imaging.ColorGuide
 import com.trunks.cameraai.imaging.Corner
+import com.trunks.cameraai.imaging.Detection
 import com.trunks.cameraai.imaging.DocumentScanner
+import com.trunks.cameraai.imaging.Framer
 import com.trunks.cameraai.imaging.HdrMerger
 import com.trunks.cameraai.imaging.LongExposure
 import com.trunks.cameraai.imaging.Look
@@ -27,6 +30,7 @@ import com.trunks.cameraai.imaging.SceneKind
 import com.trunks.cameraai.imaging.Sharpness
 import com.trunks.cameraai.imaging.ShotPlan
 import com.trunks.cameraai.imaging.SkillId
+import com.trunks.cameraai.imaging.cropTo
 import com.trunks.cameraai.imaging.shrink
 import com.trunks.cameraai.imaging.straighten
 import java.io.File
@@ -77,6 +81,8 @@ data class Settings(
     val trails: Boolean = false,
     /** In the AI mode: take the photo by itself once the angle is right. */
     val aiShutter: Boolean = false,
+    /** In the AI mode: go to the framing it found by zooming, and cut the photo to a better one afterwards. */
+    val aiFrame: Boolean = true,
 )
 
 /** [turns] is in clockwise quarter turns. A card has its two sides printed together on one sheet. */
@@ -167,7 +173,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             putString("shape", next.shape.name); putString("look", next.look.name)
             putBoolean("stamp", next.stamp); putBoolean("raw", next.raw); putFloat("aperture", next.aperture); putString("bokeh", next.bokeh.name)
-            putFloat("strength", next.strength); putBoolean("aiAuto", next.aiAuto); putBoolean("proHistogram", next.proHistogram); putBoolean("trails", next.trails); putBoolean("aiShutter", next.aiShutter)
+            putFloat("strength", next.strength); putBoolean("aiAuto", next.aiAuto); putBoolean("proHistogram", next.proHistogram); putBoolean("trails", next.trails); putBoolean("aiShutter", next.aiShutter); putBoolean("aiFrame", next.aiFrame)
         }
     }
 
@@ -185,7 +191,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             Look.entries.find { it.name == prefs.getString("look", null) } ?: d.look,
             prefs.getBoolean("stamp", d.stamp), prefs.getBoolean("raw", d.raw), prefs.getFloat("aperture", d.aperture),
             Bokeh.entries.find { it.name == prefs.getString("bokeh", null) } ?: d.bokeh,
-            prefs.getFloat("strength", d.strength), prefs.getBoolean("proHistogram", d.proHistogram), prefs.getBoolean("aiAuto", d.aiAuto), prefs.getBoolean("trails", d.trails), prefs.getBoolean("aiShutter", d.aiShutter),
+            prefs.getFloat("strength", d.strength), prefs.getBoolean("proHistogram", d.proHistogram), prefs.getBoolean("aiAuto", d.aiAuto), prefs.getBoolean("trails", d.trails), prefs.getBoolean("aiShutter", d.aiShutter), prefs.getBoolean("aiFrame", d.aiFrame),
         )
     }
 
@@ -333,8 +339,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 picture = level
                 note(R.string.ai_did_level, abs(tilt).roundToInt().coerceAtLeast(1))
             }
-            val small = shrink(picture, Media.PREVIEW_SIDE)
-            val advice = ColorGuide.advise(small, engine.detect(small), if (plan == ShotPlan.NIGHT) SceneKind.NIGHT else null)
+            var small = shrink(picture, Media.PREVIEW_SIDE)
+            var found = engine.detect(small)
+            if (_settings.value.aiFrame) better(small, found, finish.ratio)?.let { part ->
+                val cut = picture.submat(part.toRect(picture.cols(), picture.rows()))
+                val framed = cut.clone()
+                cut.release()
+                if (picture !== first) picture.release()
+                picture = framed
+                small.release()
+                small = shrink(picture, Media.PREVIEW_SIDE)
+                found = engine.detect(small)
+                note(R.string.ai_did_frame)
+            }
+            val advice = ColorGuide.advise(small, found, if (plan == ShotPlan.NIGHT) SceneKind.NIGHT else null)
             small.release()
             advice.tips.take(2).forEach { note(it.label) }
             val coloured = finish.copy(look = advice.look, strength = ColorGuide.STRENGTH, first = advice.first)
@@ -349,6 +367,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             first.release()
             files.forEach { it.delete() }
         }
+    }
+
+    /** A clearly better part of the photo, in the shape it will be saved in, or null when it is fine as it is. */
+    private fun better(photo: Mat, found: List<Detection>, ratio: Float): Box? {
+        val shown = cropTo(photo, ratio)
+        val w = shown.cols() / photo.cols().toFloat()
+        val h = shown.rows() / photo.rows().toFloat()
+        val inside = found.mapNotNull { thing ->
+            fun x(v: Float) = ((v - (1 - w) / 2) / w).coerceIn(0f, 1f)
+            fun y(v: Float) = ((v - (1 - h) / 2) / h).coerceIn(0f, 1f)
+            thing.copy(box = Box(x(thing.box.left), y(thing.box.top), x(thing.box.right), y(thing.box.bottom))).takeIf { it.box.width > 0 && it.box.height > 0 }
+        }
+        val framings = Framer.choose(engine.rate(shown, Framer.PARTS), inside, 1)
+        shown.release()
+        val box = framings.best.firstOrNull()?.box?.takeIf { framings.gain > Framer.LEAST_GAIN } ?: return null
+        return Box((1 - w) / 2 + box.left * w, (1 - h) / 2 + box.top * h, (1 - w) / 2 + box.right * w, (1 - h) / 2 + box.bottom * h)
     }
 
     /** Joins the photos of one press of the shutter into one. The files are deleted. */
