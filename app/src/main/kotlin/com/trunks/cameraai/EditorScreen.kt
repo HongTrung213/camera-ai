@@ -7,6 +7,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -49,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -56,11 +59,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.trunks.cameraai.imaging.Bokeh
 import com.trunks.cameraai.imaging.ColorParams
@@ -74,6 +79,7 @@ data class EditorUi(
     val found: List<Detection> = emptyList(), val blurred: Set<Detection> = emptySet(), val selected: Detection? = null,
     val progress: Float? = null, val saving: Boolean = false, val canUndo: Boolean = false, val message: String? = null,
     val portrait: PortraitSettings? = null, val working: Boolean = false, val strength: Float = 1f, val thumbs: Map<Look, Bitmap> = emptyMap(),
+    val versions: List<Version> = emptyList(), val version: Version? = null,
 )
 
 class EditorActions(
@@ -81,6 +87,7 @@ class EditorActions(
     val auto: () -> Unit = {}, val look: (Look) -> Unit = {}, val select: (Detection?) -> Unit = {}, val sharpen: (Detection?) -> Unit = {},
     val stop: () -> Unit = {}, val undo: () -> Unit = {},
     val blur: (PortraitSettings?) -> Unit = {}, val startBlur: () -> Unit = {}, val focusOn: (Float, Float) -> Unit = { _, _ -> }, val strength: (Float) -> Unit = {},
+    val propose: () -> Unit = {}, val version: (Version) -> Unit = {},
 )
 
 @Composable
@@ -98,12 +105,12 @@ fun EditorRoute(app: AppModel, uri: Uri) {
         EditorUi(
             editor.original, editor.shown, editor.params, editor.look, editor.found, editor.blurred, editor.selected,
             editor.progress, editor.saving, editor.canUndo, message?.let { stringResource(it.text, *it.args) },
-            editor.portrait, editor.working, editor.strength, editor.thumbs,
+            editor.portrait, editor.working, editor.strength, editor.thumbs, editor.versions, editor.version,
         ),
         EditorActions(
             back, { editor.save() }, { editor.save { app.media.share(it, "image/jpeg") } }, editor::change, editor::auto, editor::style,
             { editor.selected = it }, editor::sharpen, editor::stopSharpening, editor::undo,
-            editor::blur, editor::startBlur, editor::focusOn, editor::strengthen,
+            editor::blur, editor::startBlur, editor::focusOn, editor::strengthen, editor::propose, editor::choose,
         ),
     )
 }
@@ -111,6 +118,7 @@ fun EditorRoute(app: AppModel, uri: Uri) {
 @Composable
 fun EditorContent(ui: EditorUi, actions: EditorActions, startTab: Int = 0) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
+    LaunchedEffect(tab, ui.shown != null) { if (tab == 0 && ui.shown != null) actions.propose() }
     val idle = ui.shown != null && ui.progress == null && !ui.saving && !ui.working
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -120,14 +128,14 @@ fun EditorContent(ui: EditorUi, actions: EditorActions, startTab: Int = 0) {
             IconButton(actions.share, enabled = idle) { Icon(painterResource(R.drawable.ic_share), stringResource(R.string.share)) }
             Button(actions.save, Modifier.padding(start = 4.dp, end = 8.dp), enabled = idle) { Text(stringResource(if (ui.saving) R.string.saving else R.string.save)) }
         }
-        Photo(ui, picking = tab == 3, focusing = tab == 2 && ui.portrait != null, actions, Modifier.weight(1f).fillMaxWidth())
+        Photo(ui, picking = tab == 4, focusing = tab == 3 && ui.portrait != null, actions, Modifier.weight(1f).fillMaxWidth())
         Text(
             ui.message ?: stringResource(R.string.hold_to_compare), Modifier.fillMaxWidth().padding(8.dp),
             color = if (ui.message != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
         )
         PrimaryTabRow(tab) {
-            listOf(R.string.tab_color, R.string.tab_adjust, R.string.tab_blur, R.string.tab_sharpen).forEachIndexed { i, name ->
+            listOf(R.string.tab_ai, R.string.tab_color, R.string.tab_adjust, R.string.tab_blur, R.string.tab_sharpen).forEachIndexed { i, name ->
                 // The text slot of a tab has side margins that cut the longest name on a phone.
                 Tab(tab == i, { tab = i }, Modifier.height(48.dp), unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
                     Text(stringResource(name), style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
@@ -137,9 +145,10 @@ fun EditorContent(ui: EditorUi, actions: EditorActions, startTab: Int = 0) {
         // As low as the controls allow, because the photo matters most.
         Box(Modifier.fillMaxWidth().height(168.dp)) {
             when (tab) {
-                0 -> ColorPanel(ui, idle, actions)
-                1 -> AdjustPanel(ui, idle, actions)
-                2 -> BlurPanel(ui, idle, actions)
+                0 -> VersionPanel(ui, idle, actions)
+                1 -> ColorPanel(ui, idle, actions)
+                2 -> AdjustPanel(ui, idle, actions)
+                3 -> BlurPanel(ui, idle, actions)
                 else -> SharpenPanel(ui, idle, actions)
             }
         }
@@ -152,16 +161,20 @@ private fun Photo(ui: EditorUi, picking: Boolean, focusing: Boolean, actions: Ed
     val picture = (if (comparing) ui.original else ui.shown)
     Box(modifier, Alignment.Center) {
         if (picture == null) { CircularProgressIndicator(); return@Box }
+        // Where things are is known for the whole photo, of which only a part may be shown.
+        val part = ui.version?.crop ?: WHOLE
+        fun x(v: Float) = part.left + v * part.width
+        fun y(v: Float) = part.top + v * part.height
         val ratio = picture.width / picture.height.toFloat()
         Box(
-            Modifier.aspectRatio(ratio).pointerInput(ui.found, picking, focusing) {
+            Modifier.aspectRatio(ratio).pointerInput(ui.found, picking, focusing, part) {
                 detectTapGestures(
                     onLongPress = { comparing = true },
                     onPress = { tryAwaitRelease(); comparing = false },
                     onTap = { p ->
                         // Where boxes overlap, the smallest one is what the finger is aimed at.
-                        if (focusing) actions.focusOn(p.x / size.width, p.y / size.height)
-                        if (picking) actions.select(ui.found.filter { it.box.contains(p.x / size.width, p.y / size.height) }.minByOrNull { it.box.area })
+                        if (focusing) actions.focusOn(x(p.x / size.width), y(p.y / size.height))
+                        if (picking) actions.select(ui.found.filter { it.box.contains(x(p.x / size.width), y(p.y / size.height)) }.minByOrNull { it.box.area })
                     },
                 )
             },
@@ -169,15 +182,36 @@ private fun Photo(ui: EditorUi, picking: Boolean, focusing: Boolean, actions: Ed
             Image(picture.asImageBitmap(), null, Modifier.fillMaxSize())
             if (picking && !comparing) {
                 val accent = MaterialTheme.colorScheme.primary
-                Canvas(Modifier.fillMaxSize()) {
+                Canvas(Modifier.fillMaxSize().clipToBounds()) {
                     for (d in ui.found) {
                         val on = d == ui.selected
                         drawRoundRect(
-                            if (on) accent else Color(0x99FFFFFF), Offset(d.box.left * size.width, d.box.top * size.height),
-                            Size(d.box.width * size.width, d.box.height * size.height), CornerRadius(10.dp.toPx()), Stroke((if (on) 3 else 1).dp.toPx()),
+                            if (on) accent else Color(0x99FFFFFF), Offset((d.box.left - part.left) / part.width * size.width, (d.box.top - part.top) / part.height * size.height),
+                            Size(d.box.width / part.width * size.width, d.box.height / part.height * size.height), CornerRadius(10.dp.toPx()), Stroke((if (on) 3 else 1).dp.toPx()),
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+private val WHOLE = com.trunks.cameraai.imaging.Box(0f, 0f, 1f, 1f)
+
+/** The photo as it is, and what the assistant would make of it, side by side. */
+@Composable
+private fun VersionPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions) = Box(Modifier.fillMaxSize(), Alignment.Center) {
+    if (ui.versions.isEmpty()) { Text(stringResource(R.string.version_making), color = MaterialTheme.colorScheme.onSurfaceVariant); return@Box }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp)) {
+        ui.versions.forEachIndexed { i, v ->
+            val on = if (ui.version == null) i == 0 else v === ui.version
+            val shape = RoundedCornerShape(12.dp)
+            Column(Modifier.clip(shape).selectable(on, enabled, Role.RadioButton) { actions.version(v) }, Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+                Image(
+                    v.picture.asImageBitmap(), null, Modifier.size(92.dp, 112.dp).clip(shape).then(if (on) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
+                    contentScale = ContentScale.Crop,
+                )
+                Text(stringResource(v.name), color = pick(on), fontSize = 13.sp, maxLines = 1)
             }
         }
     }

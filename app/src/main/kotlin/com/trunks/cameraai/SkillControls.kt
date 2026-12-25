@@ -94,7 +94,7 @@ fun SkillPanel(active: ActiveSkill, ui: CameraUi, actions: CameraActions, onStre
 
 /** The phone from the side, tilted as this angle asks, and the direction it looks in. */
 @Composable
-private fun TiltIcon(angle: Angle, color: Color) = Canvas(Modifier.size(26.dp)) {
+internal fun TiltIcon(angle: Angle, color: Color) = Canvas(Modifier.size(26.dp)) {
     val pitch = angle.goal.pitch?.let { (it.start + it.endInclusive) / 2 } ?: 0f
     rotate(-pitch) {
         val body = Size(4.dp.toPx(), 16.dp.toPx())
@@ -105,7 +105,7 @@ private fun TiltIcon(angle: Angle, color: Color) = Canvas(Modifier.size(26.dp)) 
 }
 
 @Composable
-private fun OverlayText(text: String, color: Color, modifier: Modifier = Modifier) =
+internal fun OverlayText(text: String, color: Color, modifier: Modifier = Modifier) =
     Text(text, modifier.background(Shade, RoundedCornerShape(12.dp)).padding(14.dp, 8.dp), color, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
 
 @Composable

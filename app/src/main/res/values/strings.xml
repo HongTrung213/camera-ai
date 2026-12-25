@@ -11,8 +11,6 @@
     <string name="mode_document">Tài liệu</string>
     <string name="take_photo">Chụp</string>
     <string name="switch_camera">Đổi camera</string>
-    <string name="flash_on">Tắt đèn flash</string>
-    <string name="flash_off">Bật đèn flash</string>
     <string name="last_photo">Sửa ảnh vừa chụp</string>
     <string name="camera_failed">Không mở được camera. Hãy đóng ứng dụng khác đang dùng camera rồi thử lại.</string>
     <string name="capture_failed">Không chụp được. Hãy thử lại.</string>
@@ -34,7 +32,6 @@
 
     <string name="sharpening">Đang làm nét… %1$d%%</string>
     <string name="sharpened_saved">Đã lưu thêm bản làm nét</string>
-    <string name="photo_saved">Đã lưu ảnh</string>
     <string name="sharpen_failed">Không làm nét được ảnh này</string>
 
     <string name="back">Quay lại</string>
@@ -72,14 +69,12 @@
     <string name="style_gray">Xám</string>
     <string name="style_bw">Đen trắng</string>
     <string name="add_page">Thêm trang</string>
-    <string name="pages_so_far">%1$d trang</string>
     <string name="delete_page">Xóa trang</string>
     <string name="save_pdf">Lưu PDF</string>
     <string name="save_images">Lưu ảnh</string>
 
     <string name="mode_manual">Chỉnh tay</string>
     <string name="mode_card">Thẻ</string>
-    <string name="more">Cài đặt chụp</string>
     <string name="timer_off">Hẹn giờ</string>
     <string name="timer_on">%1$d giây</string>
     <string name="frame">Khung</string>
@@ -164,9 +159,6 @@
     <string name="night_failed">Không ghép được, đã giữ lại một ảnh</string>
     <string name="mode_ai">AI</string>
     <string name="ai_auto">Tự chỉnh màu</string>
-    <string name="ai_looking">Đang xem cảnh…</string>
-    <string name="ai_use">Dùng</string>
-    <string name="ai_drop">Bỏ</string>
     <string name="strength">Độ đậm</string>
     <string name="on">Bật</string>
     <string name="off">Tắt</string>
@@ -186,14 +178,6 @@
     <string name="look_cinema_day">Điện ảnh</string>
     <string name="look_mono_warm">Nâu cổ</string>
     <string name="look_mono_cool">Bạc lạnh</string>
-    <string name="scene_person">Chân dung</string>
-    <string name="scene_food">Món ăn</string>
-    <string name="scene_pet">Thú cưng</string>
-    <string name="scene_leaves">Cây lá</string>
-    <string name="scene_sky">Trời xanh</string>
-    <string name="scene_sunset">Hoàng hôn</string>
-    <string name="scene_night">Ảnh tối</string>
-    <string name="scene_other">Cảnh thường</string>
     <string name="tip_brighter">sáng hơn</string>
     <string name="tip_darker">tối hơn</string>
     <string name="tip_warmer">ấm hơn</string>
@@ -205,10 +189,6 @@
     <string name="hint_lower_pet">Hạ máy xuống ngang con vật</string>
     <string name="hint_look_down">Nâng máy lên, chúc xuống 45°</string>
     <string name="hint_from_above">Chụp thẳng từ trên xuống</string>
-    <string name="focal_face">Thử %1$dmm và lùi lại để mặt không méo</string>
-    <string name="focal_reach">Thử %1$dmm để chủ thể lớn hơn</string>
-    <string name="focal_room">Thử %1$dmm để lấy đủ chủ thể</string>
-    <string name="focal_stretch">Thử %1$dmm và lùi lại để món ăn không méo</string>
     <string name="menu">Cài đặt</string>
     <string name="menu_close">Đóng</string>
     <string name="menu_more">Xem giải thích và cài đặt thêm</string>
@@ -260,8 +240,6 @@
     <string name="ai_did_night">ghép %1$d ảnh đêm</string>
     <string name="ai_did_level">thẳng lại %1$d°</string>
     <string name="ai_shutter">Tự chụp</string>
-    <string name="plan_hdr">ghép HDR</string>
-    <string name="plan_night">ghép ảnh đêm</string>
     <string name="ev_reset">Sáng %1$s ✕</string>
     <string name="auto_scan">Tự chụp khi giữ yên</string>
     <string name="pages">trang</string>
@@ -269,7 +247,7 @@
     <string name="auto_adjust">Tự động chỉnh</string>
     <string name="modes">Chế độ</string>
     <string name="modes_title">Chọn chế độ</string>
-    <string name="about_ai">Chỉ góc chụp, tự chỉnh màu</string>
+    <string name="about_ai">Gợi ý dáng, góc máy và màu</string>
     <string name="about_photo">Chụp nhanh, chọn màu phim</string>
     <string name="about_portrait">Xóa phông theo khẩu độ</string>
     <string name="about_night">Ghép 8 ảnh cho sáng và ít nhiễu</string>
@@ -312,12 +290,10 @@
     <string name="hint_nothing">Hướng máy vào thứ bạn muốn chụp</string>
     <string name="reach_closer">Lại gần hoặc phóng %1$.1f×</string>
     <string name="reach_back">Lùi lại để lấy đủ chủ thể</string>
-    <string name="framing">Khung %1$d</string>
-    <string name="ai_look">Màu %1$s</string>
     <string name="ai_options">AI được tự làm gì</string>
-    <string name="ai_frame">Tự lấy khung đẹp</string>
-    <string name="ai_frame_why">Tự phóng tới khung AI chọn và cắt lại ảnh khi cần. Ảnh gốc luôn được giữ.</string>
-    <string name="ai_auto_why">Chỉnh sáng, màu và ghép HDR hoặc ảnh đêm. Tắt thì AI chỉ gợi ý màu.</string>
+    <string name="ai_frame">Tìm khung đẹp hơn</string>
+    <string name="ai_frame_why">Chỉ sang khung AI chọn, tự phóng tới đó, làm thẳng và cắt ảnh khi cần. Ảnh gốc luôn được giữ.</string>
+    <string name="ai_auto_why">Chỉnh sáng, màu và ghép HDR hoặc ảnh đêm. Ảnh gốc luôn được giữ.</string>
     <string name="ai_shutter_why">Chụp ngay khi khung hình đã đẹp và máy giữ yên.</string>
     <string name="ai_did_frame">cắt lại khung</string>
     <string name="follow_dot">Đưa chấm cam vào vòng tròn</string>

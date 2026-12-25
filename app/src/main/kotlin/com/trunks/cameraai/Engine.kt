@@ -1,12 +1,16 @@
 package com.trunks.cameraai
 
 import android.content.Context
+import com.trunks.cameraai.imaging.Body
+import com.trunks.cameraai.imaging.BodyReader
 import com.trunks.cameraai.imaging.Box
 import com.trunks.cameraai.imaging.Composer
 import com.trunks.cameraai.imaging.DeblurModel
 import com.trunks.cameraai.imaging.DepthModel
 import com.trunks.cameraai.imaging.Detection
 import com.trunks.cameraai.imaging.ObjectDetector
+import com.trunks.cameraai.imaging.PlaceReader
+import com.trunks.cameraai.imaging.PoseShape
 import com.trunks.cameraai.imaging.Sharpener
 import com.trunks.cameraai.imaging.TextLine
 import com.trunks.cameraai.imaging.TextReader
@@ -40,6 +44,21 @@ class Engine(private val context: Context) {
         val c = composer ?: Composer(asset("frame_body.onnx"), asset("frame_head.onnx")).also { composer = it }
         return c.rate(rgb, parts)
     }
+
+    private var bodies: BodyReader? = null
+
+    /** The joints of the person in a box. */
+    @Synchronized
+    fun body(rgb: Mat, person: Box): Body = (bodies ?: BodyReader(asset("body.onnx")).also { bodies = it }).read(rgb, person)
+
+    private var places: PlaceReader? = null
+
+    /** How likely each place is; see [PlaceReader.read]. */
+    @Synchronized
+    fun place(rgb: Mat): FloatArray = (places ?: PlaceReader(asset("place.onnx"), asset("place_words.bin")).also { places = it }).read(rgb)
+
+    /** The drawn poses by name. */
+    val poses: Map<String, PoseShape> by lazy { PoseShape.parse(asset("poses.txt").decodeToString()).associateBy { it.id } }
 
     private fun asset(name: String) = context.assets.open(name).use { it.readBytes() }
 

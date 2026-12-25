@@ -76,13 +76,13 @@ data class Settings(
     /** The histogram in the manual mode, where most people want it. */
     val proHistogram: Boolean = true,
     /** In the AI mode: colour the picture by itself, or only propose it. */
-    val aiAuto: Boolean = true,
+    val aiAuto: Boolean = false,
     /** Long exposures draw moving lights as lines instead of smoothing movement. */
     val trails: Boolean = false,
     /** In the AI mode: take the photo by itself once the angle is right. */
     val aiShutter: Boolean = false,
     /** In the AI mode: go to the framing it found by zooming, and cut the photo to a better one afterwards. */
-    val aiFrame: Boolean = true,
+    val aiFrame: Boolean = false,
 )
 
 /** [turns] is in clockwise quarter turns. A card has its two sides printed together on one sheet. */
@@ -173,7 +173,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             putString("shape", next.shape.name); putString("look", next.look.name)
             putBoolean("stamp", next.stamp); putBoolean("raw", next.raw); putFloat("aperture", next.aperture); putString("bokeh", next.bokeh.name)
-            putFloat("strength", next.strength); putBoolean("aiAuto", next.aiAuto); putBoolean("proHistogram", next.proHistogram); putBoolean("trails", next.trails); putBoolean("aiShutter", next.aiShutter); putBoolean("aiFrame", next.aiFrame)
+            putFloat("strength", next.strength); putBoolean("aiColors", next.aiAuto); putBoolean("proHistogram", next.proHistogram); putBoolean("trails", next.trails); putBoolean("aiShutter", next.aiShutter); putBoolean("aiCuts", next.aiFrame)
         }
     }
 
@@ -191,7 +191,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             Look.entries.find { it.name == prefs.getString("look", null) } ?: d.look,
             prefs.getBoolean("stamp", d.stamp), prefs.getBoolean("raw", d.raw), prefs.getFloat("aperture", d.aperture),
             Bokeh.entries.find { it.name == prefs.getString("bokeh", null) } ?: d.bokeh,
-            prefs.getFloat("strength", d.strength), prefs.getBoolean("proHistogram", d.proHistogram), prefs.getBoolean("aiAuto", d.aiAuto), prefs.getBoolean("trails", d.trails), prefs.getBoolean("aiShutter", d.aiShutter), prefs.getBoolean("aiFrame", d.aiFrame),
+            prefs.getFloat("strength", d.strength), prefs.getBoolean("proHistogram", d.proHistogram), prefs.getBoolean("aiColors", d.aiAuto), prefs.getBoolean("trails", d.trails), prefs.getBoolean("aiShutter", d.aiShutter), prefs.getBoolean("aiCuts", d.aiFrame),
         )
     }
 
@@ -333,7 +333,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val done = ArrayList<String>()
             fun note(text: Int, vararg args: Any) { done += getApplication<Application>().getString(text, *args) }
             if (picture !== first) note(if (plan == ShotPlan.HDR) R.string.ai_did_hdr else R.string.ai_did_night, files.size)
-            if (tilt != null && abs(tilt) in LEAST_TILT..MOST_TILT) {
+            if (_settings.value.aiFrame && tilt != null && abs(tilt) in LEAST_TILT..MOST_TILT) {
                 val level = straighten(picture, tilt)
                 if (picture !== first) picture.release()
                 picture = level
@@ -352,13 +352,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 found = engine.detect(small)
                 note(R.string.ai_did_frame)
             }
-            val advice = ColorGuide.advise(small, found, if (plan == ShotPlan.NIGHT) SceneKind.NIGHT else null)
+            val advice = if (_settings.value.aiAuto) ColorGuide.advise(small, found, if (plan == ShotPlan.NIGHT) SceneKind.NIGHT else null) else null
             small.release()
-            advice.tips.take(2).forEach { note(it.label) }
-            val coloured = finish.copy(look = advice.look, strength = ColorGuide.STRENGTH, first = advice.first)
+            advice?.tips?.take(2)?.forEach { note(it.label) }
+            val coloured = if (advice == null) finish else finish.copy(look = advice.look, strength = ColorGuide.STRENGTH, first = advice.first)
             val shot = save(picture, coloured, exif, "")
             _lastShot.value = shot
-            message.value = if (done.isEmpty()) Message(R.string.ai_did_look) else Message(R.string.ai_did, done.joinToString(", "))
+            message.value = if (done.isEmpty()) advice?.let { Message(R.string.ai_did_look) } else Message(R.string.ai_did, done.joinToString(", "))
             task.value = null
             if (picture === first || files.size == 1) sharpenBlurred(picture, shot) { save(it, coloured, exif, SHARP) }
         } finally {

@@ -24,22 +24,28 @@ import androidx.compose.ui.test.swipeLeft
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.trunks.cameraai.imaging.Box
+import com.trunks.cameraai.imaging.Coaching
 import com.trunks.cameraai.imaging.ColorAdvice
 import com.trunks.cameraai.imaging.ColorParams
 import com.trunks.cameraai.imaging.Corner
 import com.trunks.cameraai.imaging.Detection
 import com.trunks.cameraai.imaging.Direction
-import com.trunks.cameraai.imaging.FocalAdvice
-import com.trunks.cameraai.imaging.FocalReason
+import com.trunks.cameraai.imaging.Stage
 import com.trunks.cameraai.imaging.Hint
+import com.trunks.cameraai.imaging.Idea
+import com.trunks.cameraai.imaging.IdeaCoach
+import com.trunks.cameraai.imaging.Ideas
 import com.trunks.cameraai.imaging.Look
+import com.trunks.cameraai.imaging.Place
 import com.trunks.cameraai.imaging.PortraitSettings
 import com.trunks.cameraai.imaging.Quad
+import com.trunks.cameraai.imaging.Say
 import com.trunks.cameraai.imaging.ScanStyle
 import com.trunks.cameraai.imaging.SceneKind
 import com.trunks.cameraai.imaging.SkillCoach
 import com.trunks.cameraai.imaging.SkillId
-import com.trunks.cameraai.imaging.Stage
+import com.trunks.cameraai.imaging.Standpoint
+import com.trunks.cameraai.imaging.Step
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -116,71 +122,76 @@ class ScreensTest {
         return LookThumbs().make(photo)
     }
 
-    private fun way(to: Box, centred: Boolean = false, chosen: Int = 0) = Direction(Stage.GUIDING, Hint.PAN_RIGHT, to, listOf(to, to, to), chosen, 1, 1 / to.width, centred)
+    private fun way(to: Box) = Direction(Stage.GUIDING, Hint.PAN_RIGHT, to, listOf(to, to, to), 0, 1, 1 / to.width, false)
 
-    /** Parts of the picture as the assistant offers them. */
-    private fun choices(name: String) = listOf(.25f, .05f, .15f).map { x -> sample(name).let { Bitmap.createBitmap(it, (it.width * x).toInt(), 0, (it.width * .6f).toInt(), (it.height * .85f).toInt()) } }
+    private val poses by lazy { com.trunks.cameraai.imaging.PoseShape.parse(java.io.File("src/main/assets/poses.txt").readText()).associateBy { it.id } }
+    private fun coach(pose: String, flipped: Boolean = false) = Ideas.ALL.first { it.pose == pose }.let { IdeaCoach(it, poses.getValue(it.pose), flipped) }
+    private fun ai(place: Place? = null) = CameraUi(mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.SEARCHING, place = place, poses = poses, thumbs = thumbs("coffee"), color = ColorAdvice(SceneKind.FOOD, ColorParams(exposure = .2f), Look.WARM_FILM))
 
-    @Test fun ai_shows_the_way() {
-        var chosen = -1
-        show("ai_way") {
-            CameraContent(
-                CameraUi(
-                    mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.PAN_RIGHT, direction = way(Box(.24f, .02f, .96f, .74f)), choices = choices("astronaut"), suggestedSkill = SkillId.PORTRAIT,
-                    color = ColorAdvice(SceneKind.PERSON, ColorParams(exposure = .3f, warmth = .2f), Look.PORTRAIT_FILM),
-                ), CameraActions(choose = { chosen = it }),
-            ) { Scene("astronaut") }
-        }
-        rule.onNodeWithText("Đưa chấm cam vào vòng tròn").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Khung 2").performClick()
-        assertEquals(1, chosen)
+    @Test fun ai_offers_poses() {
+        var picked: Idea? = null
+        show("ai_poses") { CameraContent(ai(Place.CAFE), CameraActions(idea = { picked = it })) { Scene("coffee") } }
+        rule.onNodeWithText("Quán, bàn ăn").assertIsDisplayed()
+        rule.onNodeWithText("Chống cằm").performClick()
+        assertEquals("chin", picked?.pose)
     }
 
-    @Test fun ai_is_nearly_there() {
-        var reached = false
-        show("ai_near") {
-            CameraContent(
-                CameraUi(
-                    mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.MOVE_CLOSER, direction = way(Box(.15f, .13f, .87f, .85f), true, 1), choices = choices("coffee"), suggestedSkill = SkillId.FOOD,
-                    color = ColorAdvice(SceneKind.FOOD, ColorParams(exposure = .2f), Look.VIVID),
-                ), CameraActions(reach = { reached = true }),
-            ) { Scene("coffee") }
+    @Test fun ai_leads_to_a_pose() {
+        val steps = linkedMapOf(Step.PEOPLE to true, Step.HEIGHT to false, Step.DISTANCE to false, Step.PLACE to true, Step.POSE to false)
+        show("ai_lower") {
+            CameraContent(ai(Place.STREET).copy(idea = coach("hip"), people = 1, coaching = Coaching(steps, Say.LOWER, 0f, Standpoint(.93f, 1.8f), .4f)), CameraActions()) { Scene("astronaut") }
         }
-        rule.onNodeWithText("Lại gần hoặc phóng", substring = true).performClick()
-        assertTrue(reached)
+        rule.onNodeWithText("Hạ máy xuống ngang hông").assertIsDisplayed()
     }
+
+    @Test fun ai_asks_for_a_lens() {
+        var used = 0
+        val steps = linkedMapOf(Step.PEOPLE to true, Step.HEIGHT to true, Step.DISTANCE to false, Step.PLACE to true, Step.POSE to true)
+        show("ai_lens") {
+            CameraContent(ai(Place.CAFE).copy(idea = coach("cup", true), people = 1, coaching = Coaching(steps, Say.USE_LENS, 47f, Standpoint(.9f, 1.8f), .8f)), CameraActions(focal = { used = it })) { Scene("coffee") }
+        }
+        rule.onNodeWithText("Chạm để dùng 50 mm").performClick()
+        assertEquals(50, used)
+    }
+
+    @Test fun ai_pair_is_ready() {
+        val steps = Step.entries.associateWith { true }
+        show("ai_pair") { CameraContent(ai(Place.SEA).copy(idea = coach("face2"), people = 2, settings = Settings(shape = Shape.FULL), coaching = Coaching(steps, Say.READY)), CameraActions()) { Scene("coffee") } }
+        rule.onNodeWithText("Góc đẹp rồi, bấm chụp").assertIsDisplayed()
+    }
+
+    @Test fun ai_sideways() = show("ai_sideways") { CameraContent(ai(Place.GRASS).copy(idea = coach("walk"), turns = 1), CameraActions()) { Scene("coffee") } }
+
+    @Test fun ai_angles() {
+        val view = PickedAngle(SkillId.FOOD, 0)
+        val lesson = SkillCoach.teach(view.way.goal, com.trunks.cameraai.imaging.Scene(listOf(cup), 1f, 120.0, 0f, -10f))
+        show("ai_angles") { CameraContent(ai(Place.CAFE).copy(angle = view, lesson = lesson, hint = lesson.hint, subject = cup.box), CameraActions(), startTab = AiTab.ANGLES) { Scene("coffee") } }
+    }
+
+    @Test fun ai_colors_wait_for_a_tap() {
+        var taken: ColorAdvice? = null
+        show("ai_colors") { CameraContent(ai(Place.CAFE), CameraActions(takeColor = { taken = it }), startTab = AiTab.COLORS) { Scene("coffee") } }
+        rule.onNodeWithText("Rực rỡ").performClick()
+        assertEquals(Look.VIVID, taken?.look)
+    }
+
+    @Test fun ai_does_nothing_by_itself() = Settings().let { assertTrue(!it.aiAuto && !it.aiFrame && !it.aiShutter) }
+
+    @Test @Config(qualifiers = "vi-w360dp-h640dp-xhdpi") fun small_ai() = show("small_ai") { CameraContent(ai(Place.TEMPLE).copy(idea = coach("stepup"), coaching = Coaching(linkedMapOf(Step.PEOPLE to true, Step.HEIGHT to true, Step.DISTANCE to true, Step.PLACE to true, Step.POSE to false), Say.COPY_POSE)), CameraActions()) { Scene("astronaut") } }
 
     @Test fun ai_options() {
-        show("ai_options") { AiOptions(Settings()) {} }
-        rule.onNodeWithText("Tự lấy khung đẹp").assertIsDisplayed()
+        show("ai_options") { AiOptions(Settings(), null, {}) {} }
+        rule.onNodeWithText("Tự chụp").assertIsDisplayed()
     }
 
-    @Test fun camera_ai_auto() = show("camera_ai_auto") {
-        CameraContent(
-            CameraUi(
-                mode = CameraMode.AI, stops = stops, zoom = zoom, mm = 23f, hint = Hint.GOOD, tip = Hint.LOWER_TO_EYES, subject = Box(.12f, .03f, .85f, .98f), tilt = 0f,
-                color = ColorAdvice(SceneKind.PERSON, ColorParams(exposure = .3f, warmth = .2f), Look.PORTRAIT_FILM), focal = FocalAdvice(75, FocalReason.FACE_SHAPE),
-            ),
-            CameraActions(),
-        ) { Scene("astronaut") }
-    }
-
-    @Test fun camera_ai_suggest() {
-        var taken: ColorAdvice? = null
-        var mm = 0
-        show("camera_ai_suggest") {
-            CameraContent(
-                CameraUi(
-                    mode = CameraMode.AI, settings = Settings(aiAuto = false), stops = stops, zoom = zoom, mm = 23f, hint = Hint.SEARCHING, subject = Box(.12f, .1f, .85f, .7f),
-                    color = ColorAdvice(SceneKind.FOOD, ColorParams(exposure = .3f, contrast = .2f), Look.WARM_FILM), focal = FocalAdvice(50, FocalReason.LESS_STRETCH),
-                ),
-                CameraActions(takeColor = { taken = it }, focal = { mm = it }),
-            ) { Scene("coffee") }
-        }
-        rule.onNodeWithText("Dùng").performClick()
-        assertEquals(Look.WARM_FILM, taken?.look)
-        rule.onNodeWithText("Thử 50mm", substring = true).performClick()
-        assertEquals(50, mm)
+    @Test fun editor_versions() {
+        var chosen: Version? = null
+        val whole = sample("astronaut")
+        val cut = Bitmap.createBitmap(whole, 0, 0, whole.width * 3 / 4, whole.height * 3 / 4)
+        val versions = listOf(Version(R.string.version_original, whole, null, ColorParams(), Look.NONE), Version(R.string.version_color, thumbs("astronaut").getValue(Look.PORTRAIT_FILM), null, ColorParams(), Look.PORTRAIT_FILM), Version(R.string.version_cut, cut, Box(0f, 0f, .75f, .75f), ColorParams(), Look.NONE))
+        show("editor_ai") { EditorContent(EditorUi(whole, cut, versions = versions, version = versions[2]), EditorActions(version = { chosen = it })) }
+        rule.onNodeWithText("Đổi màu").performClick()
+        assertEquals(versions[1], chosen)
     }
 
     @Test fun camera_looks() {
@@ -364,7 +375,7 @@ class ScreensTest {
     }
 
     @Test fun editor_blur() = show("editor_blur") {
-        EditorContent(EditorUi(sample("astronaut"), sample("astronaut"), portrait = PortraitSettings()), EditorActions(), startTab = 2)
+        EditorContent(EditorUi(sample("astronaut"), sample("astronaut"), portrait = PortraitSettings()), EditorActions(), startTab = 3)
     }
 
     @Test fun date_stamp() {
@@ -381,14 +392,14 @@ class ScreensTest {
         var look: Look? = null
         val photo = sample("coffee")
         val made = thumbs("coffee")
-        show("editor_color") { EditorContent(EditorUi(photo, photo, ColorParams(exposure = .3f, warmth = -.2f), Look.TRUE_TONE, thumbs = made), EditorActions(look = { look = it })) }
+        show("editor_color") { EditorContent(EditorUi(photo, photo, ColorParams(exposure = .3f, warmth = -.2f), Look.TRUE_TONE, thumbs = made), EditorActions(look = { look = it }), startTab = 1) }
         rule.onNodeWithText("Rực rỡ").performClick()
         assertEquals(Look.VIVID, look)
     }
 
     @Test fun editor_sharpen() {
         val photo = sample("coffee")
-        show("editor_sharpen") { EditorContent(EditorUi(photo, photo, found = listOf(cup), blurred = setOf(cup), selected = cup, canUndo = true), EditorActions(), startTab = 3) }
+        show("editor_sharpen") { EditorContent(EditorUi(photo, photo, found = listOf(cup), blurred = setOf(cup), selected = cup, canUndo = true), EditorActions(), startTab = 4) }
         rule.onNodeWithText("Làm nét vật này (mờ)").assertIsDisplayed()
     }
 
@@ -491,7 +502,7 @@ class ScreensTest {
 
     @Test fun editor_adjust() {
         var p = ColorParams()
-        show("editor_adjust") { EditorContent(EditorUi(sample("coffee"), sample("coffee"), ColorParams(exposure = .3f), Look.TRUE_TONE), EditorActions(change = { p = it }), startTab = 1) }
+        show("editor_adjust") { EditorContent(EditorUi(sample("coffee"), sample("coffee"), ColorParams(exposure = .3f), Look.TRUE_TONE), EditorActions(change = { p = it }), startTab = 2) }
         rule.onNodeWithText("Ảnh gốc").performClick()
         assertTrue(p.isNeutral)
     }

@@ -3,13 +3,17 @@ package com.trunks.cameraai
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
+import com.trunks.cameraai.imaging.Box
 import com.trunks.cameraai.imaging.ColorAdjuster
+import com.trunks.cameraai.imaging.ColorGuide
 import com.trunks.cameraai.imaging.ColorParams
 import com.trunks.cameraai.imaging.Detection
+import com.trunks.cameraai.imaging.Framer
 import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Portrait
 import com.trunks.cameraai.imaging.PortraitSettings
@@ -41,6 +45,11 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
     var selected by mutableStateOf<Detection?>(null)
     var progress by mutableStateOf<Float?>(null); private set
     var saving by mutableStateOf(false); private set
+    /** What the assistant would make of the photo. Empty until it was asked. */
+    var versions by mutableStateOf<List<Version>>(emptyList()); private set
+    var version by mutableStateOf<Version?>(null); private set
+    /** The part of the photo that is kept, or null for all of it. */
+    val crop get() = version?.crop
     var canUndo by mutableStateOf(false); private set
     var failed by mutableStateOf(false); private set
 
@@ -98,6 +107,56 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
         refresh()
     }
 
+    /** Works out a few versions of the photo to choose from. The photo itself stays as it is. */
+    fun propose() {
+        if (working || versions.isNotEmpty()) return
+        working = true
+        scope.launch {
+            try {
+                versions = withContext(Dispatchers.Default) { lock.withLock { small?.let(::imagine) } }.orEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(AppModel.TAG, "propose", e)
+                app.message.value = Message(R.string.ai_failed)
+            } finally {
+                working = false
+            }
+        }
+    }
+
+    private fun imagine(photo: Mat): List<Version> {
+        val things = found.ifEmpty { app.engine.detect(photo) }
+        val advice = ColorGuide.advise(photo, things)
+        val framings = Framer.choose(app.engine.rate(photo, Framer.PARTS), things, 2)
+        val cuts = framings.best.map { it.box }.filter { it.area < .92f }
+        fun version(name: Int, crop: Box?, coloured: Boolean): Version {
+            val params = if (coloured) advice.first else ColorParams()
+            val look = if (coloured) advice.look else Look.NONE
+            val painted = paint(photo, params, look, ColorGuide.STRENGTH)
+            val picture = cut(painted, crop)
+            val tile = shrink(picture, 240)
+            return Version(name, tile.toBitmap(), crop, params, look).also { listOf(painted, picture, tile).forEach { it.release() } }
+        }
+        return listOf(version(R.string.version_original, null, false), version(R.string.version_color, null, true)) +
+            cuts.map { version(R.string.version_cut, it, false) } + listOfNotNull(cuts.firstOrNull()?.let { version(R.string.version_both, it, true) })
+    }
+
+    fun choose(next: Version) {
+        version = next
+        params = next.params
+        look = next.look
+        strength = if (next.look == Look.NONE) 1f else ColorGuide.STRENGTH
+        refresh()
+    }
+
+    /** A copy of the part of [photo] that is kept. */
+    private fun cut(photo: Mat, crop: Box?): Mat {
+        if (crop == null) return photo.clone()
+        val part = photo.submat(crop.toRect(photo.cols(), photo.rows()))
+        return part.clone().also { part.release() }
+    }
+
     /** Turns the blur on, focused on the main subject. */
     fun startBlur() = measured { d -> blur(PortraitSettings(focus = Portrait.autoFocus(d, found))) }
 
@@ -148,11 +207,11 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
         render = scope.launch {
             var drawn: Choices
             do {
-                drawn = Choices(params, look, strength, portrait)
+                drawn = Choices(params, look, strength, portrait, crop)
                 shown = withContext(Dispatchers.Default) {
-                    lock.withLock { small?.let { s -> paint(base(s, drawn.portrait), drawn.params, drawn.look, drawn.strength).let { m -> m.toBitmap().also { m.release() } } } }
+                    lock.withLock { small?.let { s -> paint(base(s, drawn.portrait), drawn.params, drawn.look, drawn.strength).let { m -> cut(m, drawn.crop).let { c -> c.toBitmap().also { c.release(); m.release() } } } } }
                 } ?: shown
-            } while (drawn != Choices(params, look, strength, portrait))
+            } while (drawn != Choices(params, look, strength, portrait, crop))
         }
     }
 
@@ -219,8 +278,10 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
                         val d = depth
                         val wanted = portrait
                         val blurred = if (wanted != null && d != null) Portrait.render(photo, d, wanted) else null
-                        val done = paint(blurred ?: photo, params, look, strength)
+                        val whole = paint(blurred ?: photo, params, look, strength)
                         blurred?.release()
+                        val done = cut(whole, crop)
+                        whole.release()
                         try { app.media.savePhoto(done, "_edit") } finally { done.release() }
                     }
                 }
@@ -247,5 +308,8 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
         }
     }
 
-    private data class Choices(val params: ColorParams, val look: Look, val strength: Float, val portrait: PortraitSettings?)
+    private data class Choices(val params: ColorParams, val look: Look, val strength: Float, val portrait: PortraitSettings?, val crop: Box?)
 }
+
+/** One way the photo could look, with a small [picture] of it. */
+class Version(@param:StringRes val name: Int, val picture: Bitmap, val crop: Box?, val params: ColorParams, val look: Look)

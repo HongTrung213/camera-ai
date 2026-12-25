@@ -72,13 +72,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.trunks.cameraai.imaging.Bokeh
+import com.trunks.cameraai.imaging.Coaching
 import com.trunks.cameraai.imaging.ColorAdvice
 import com.trunks.cameraai.imaging.Direction
-import com.trunks.cameraai.imaging.FocalAdvice
 import com.trunks.cameraai.imaging.Hint
+import com.trunks.cameraai.imaging.Idea
+import com.trunks.cameraai.imaging.IdeaCoach
 import com.trunks.cameraai.imaging.Lesson
 import com.trunks.cameraai.imaging.Look
+import com.trunks.cameraai.imaging.Place
+import com.trunks.cameraai.imaging.PoseShape
 import com.trunks.cameraai.imaging.Quad
+import com.trunks.cameraai.imaging.Say
 import com.trunks.cameraai.imaging.ShotPlan
 import com.trunks.cameraai.imaging.SkillId
 import com.trunks.cameraai.imaging.Stage
@@ -101,7 +106,6 @@ data class CameraUi(
     val thumbs: Map<Look, Bitmap> = emptyMap(),
     /** The assistant's proposals for the picture on screen. */
     val color: ColorAdvice? = null,
-    val focal: FocalAdvice? = null,
     /** The colour proposal the user accepted. */
     val taken: ColorAdvice? = null,
     /** Stops above or below the right exposure while the user sets it. */
@@ -134,14 +138,25 @@ data class CameraUi(
     val lesson: Lesson? = null,
     /** The way to a better framing. */
     val direction: Direction? = null,
-    /** Pictures of the framings to choose from. */
-    val choices: List<Bitmap> = emptyList(),
     /** A height or slant that would suit the subject better. */
     val tip: Hint? = null,
     val suggestedSkill: SkillId? = null,
     val suggestedAngle: Int = 0,
     /** How the assistant is going to take the photo. */
     val plan: ShotPlan = ShotPlan.ONE,
+    /** Where the photo is taken, as recognised or as the user said. */
+    val place: Place? = null,
+    /** What the user said it is, or null to leave it to the app. */
+    val saidPlace: Place? = null,
+    val people: Int = 0,
+    val front: Boolean = false,
+    /** Clockwise quarter turns of the phone. */
+    val turns: Int = 0,
+    val poses: Map<String, PoseShape> = emptyMap(),
+    /** The pose and the angle the user picked in the AI mode; never both. */
+    val idea: IdeaCoach? = null,
+    val angle: PickedAngle? = null,
+    val coaching: Coaching? = null,
     val task: String? = null,
     val message: String? = null,
 )
@@ -151,7 +166,8 @@ class CameraActions(
     val timer: () -> Unit = {}, val settings: (Settings) -> Unit = {}, val pick: () -> Unit = {}, val openLast: () -> Unit = {},
     val openPages: () -> Unit = {}, val focal: (Int) -> Unit = {}, val zoom: (Float, Boolean) -> Unit = { _, _ -> }, val manual: (Manual) -> Unit = {},
     val takeColor: (ColorAdvice?) -> Unit = {}, val skill: (SkillId, Int) -> Unit = { _, _ -> }, val endSkill: () -> Unit = {}, val resetEv: () -> Unit = {},
-    val choose: (Int) -> Unit = {}, val reach: () -> Unit = {},
+    val idea: (Idea?) -> Unit = {}, val flipPose: () -> Unit = {}, val angle: (PickedAngle?) -> Unit = {}, val place: (Place?) -> Unit = {},
+    val reach: () -> Unit = {},
 )
 
 enum class Dial(@param:StringRes val label: Int) { SHUTTER(R.string.dial_shutter), ISO(R.string.dial_iso), EV(R.string.dial_ev), FOCUS(R.string.dial_focus), BALANCE(R.string.dial_balance), LOOK(R.string.dial_look) }
@@ -163,7 +179,7 @@ private val PANEL = 98.dp
 private val DIAL = 150.dp
 
 @Composable
-fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null, startFn: Boolean = false, startZoom: Boolean = false, preview: @Composable BoxScope.() -> Unit) {
+fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null, startFn: Boolean = false, startZoom: Boolean = false, startTab: AiTab = AiTab.POSES, preview: @Composable BoxScope.() -> Unit) {
     var picked by remember { mutableStateOf(startDial) }
     var more by remember { mutableStateOf(false) }
     var frame by remember { mutableStateOf(false) }
@@ -174,7 +190,8 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
     var info by remember { mutableStateOf(true) }
     /** The tip stays for a while after an angle is chosen, then only until the picture is right. */
     var fresh by remember(ui.skill?.way) { mutableStateOf(true) }
-    LaunchedEffect(ui.skill?.way) { delay(6000); fresh = false }
+    LaunchedEffect(ui.skill?.way, ui.idea?.idea, ui.angle) { fresh = true; delay(7000); fresh = false }
+    var tab by remember { mutableStateOf(startTab) }
     var options by remember { mutableStateOf(false) }
     var skills by remember { mutableStateOf(false) }
     /** The zoom ring is in use, so the notes above it step aside. */
@@ -211,7 +228,8 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                     if (menu || shapes) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { menu = false; shapes = false } })
                     Column(Modifier.align(Alignment.TopCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (shapes) ShapePanel(ui, screen) { actions.settings(ui.settings.copy(shape = it)); shapes = false } else {
-                            Notices(ui, hints = info && !pro, actions.reach)
+                            Notices(ui, hints = info && !pro, actions)
+                            if (info && ui.idea != null && ui.coaching != null && ui.burst == 0 && ui.coaching.say != Say.READY && ui.coaching.done.size > 1) StepRow(ui.coaching)
                             if (info && ui.lesson != null && ui.settings.coach && ui.burst == 0 && ui.direction?.target == null && ui.hint != Hint.GOOD) CheckRow(ui.lesson)
                         }
                     }
@@ -228,10 +246,16 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                                 }
                                 if (!zooming) {
                                     if (ui.skill != null && info && (fresh || ui.hint != Hint.GOOD)) SkillTip(ui.skill.way)
+                                    if (ui.angle != null && info && (fresh || ui.hint != Hint.GOOD)) SkillTip(ui.angle.way)
+                                    if (ui.idea != null && info) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.Bottom) {
+                                        SideView(ui.idea, ui.coaching, shown < 300.dp)
+                                        FlipPose(actions.flipPose)
+                                    }
+                                    if (ui.idea != null && info && (fresh || ui.coaching?.say == Say.COPY_POSE)) OverlayText(stringResource(ui.idea.idea.how), Color.White)
                                     if (ui.mode == CameraMode.LONG) TrailsSwitch(ui.settings, actions.settings)
                                     // One more idea, but not while the user is busy with the first.
                                     if (ui.skill == null && info && ui.settings.coach && !pro && !ui.mode.isScan && ui.direction?.stage != Stage.GUIDING) {
-                                        if (ui.tip != null) AngleTip(ui.tip) else if (ui.mode == CameraMode.AI) ui.focal?.let { FocalTip(it, actions.focal) }
+                                        if (ui.mode != CameraMode.AI) ui.tip?.let { AngleTip(it) } else if (ui.angle != null) ui.angle.way.goal.mm?.let { mm -> lens(mm.toFloat(), ui.stops).let { if (abs(it - ui.mm) > it * .15f) LensTip(it, actions.focal) } }
                                     }
                                     if (!pro && !ui.mode.isScan && ui.focusSpot == null && abs(ui.quickEv) > .05f) EvReset(ui.quickEv, actions.resetEv)
                                 }
@@ -247,7 +271,7 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                 // The same height in every mode, so that nothing jumps when the dial is turned.
                 Box(Modifier.fillMaxWidth().height(PANEL), Alignment.Center) {
                     if (ui.skill != null) SkillPanel(ui.skill, ui, actions) { strengthOpen = !strengthOpen } else when (ui.mode) {
-                        CameraMode.AI -> AiPanel(ui, actions) { options = true }
+                        CameraMode.AI -> AiPanel(ui, actions, tab, { tab = it }) { options = true }
                         CameraMode.PHOTO, CameraMode.NIGHT, CameraMode.HDR, CameraMode.ACTION, CameraMode.LONG -> LookStrip(ui.thumbs, ui.settings.look, ui.suggested, strength = ui.settings.strength) {
                             // A second tap on the chosen look opens its strength.
                             if (it == ui.settings.look) strengthOpen = !strengthOpen else actions.settings(ui.settings.copy(look = it))
@@ -288,7 +312,7 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
     }
     if (skills) SkillSheet(ui, { actions.skill(it, 0); skills = false }, { actions.endSkill(); skills = false }) { skills = false }
     if (modes) ModeSheet(ui.mode, { actions.mode(it); modes = false }) { modes = false }
-    if (options) AiSheet(ui.settings, actions.settings) { options = false }
+    if (options) AiSheet(ui.settings, ui.saidPlace, actions.place, actions.settings) { options = false }
     if (more) MoreSheet(ui.settings, actions.settings, { more = false; frame = true }) { more = false }
     if (frame) FrameSheet(ui.settings, ui.mm.takeIf { it > 0 }?.roundToInt(), actions.settings) { frame = false }
 }
@@ -455,17 +479,23 @@ private fun Chip(text: String, back: Color, front: Color, modifier: Modifier = M
 
 /** How to hold the camera. */
 @Composable
-private fun Notices(ui: CameraUi, hints: Boolean, onReach: () -> Unit) {
-    val good = ui.burst == 0 && if (ui.mode.isScan) ui.page != null else ui.hint == Hint.GOOD
+private fun Notices(ui: CameraUi, hints: Boolean, actions: CameraActions) {
+    val coaching = ui.coaching?.takeIf { ui.idea != null }
+    val good = ui.burst == 0 && if (ui.mode.isScan) ui.page != null else if (ui.idea != null) coaching?.say == Say.READY else ui.hint == Hint.GOOD
     // Praise is short; after that the green marks say enough and the picture stays free.
-    var praise by remember(ui.hint) { mutableStateOf(true) }
-    LaunchedEffect(ui.hint) { if (ui.hint == Hint.GOOD) { delay(2500); praise = false } }
+    var praise by remember(good, ui.idea) { mutableStateOf(true) }
+    LaunchedEffect(good, ui.idea) { if (good) { delay(2500); praise = false } }
+    val idle = ui.mode == CameraMode.AI && ui.idea == null && ui.angle == null && ui.direction == null
+    var inviting by remember(idle) { mutableStateOf(true) }
+    LaunchedEffect(idle) { if (idle) { delay(6000); inviting = false } }
     val way = ui.direction?.takeIf { it.target != null }
     val hint = when {
         ui.burst > 0 -> stringResource(if (ui.mode == CameraMode.ACTION) R.string.action_running else R.string.night_hold, ui.burst, ui.burstOf)
         ui.mode.isScan -> stringResource(if (ui.page == null) R.string.hint_find_page else if (ui.mode == CameraMode.DOCUMENT && ui.settings.autoScan) R.string.hint_hold_page else R.string.hint_page_found)
         !hints || !ui.settings.coach || ui.hint == null || good && !praise -> null
-        // Only the AI mode talks about its own work; elsewhere it would be in the way.
+        ui.idea != null && ui.hint != Hint.TOO_BRIGHT -> coaching?.let { words(it, ui.idea.idea, ui.stops) }
+        // Without anything to lead to there is nothing to say.
+        ui.hint == Hint.SEARCHING && ui.direction == null -> if (idle && inviting) stringResource(R.string.pick_idea) else null
         ui.hint == Hint.SEARCHING && ui.mode != CameraMode.AI -> null
         good && ui.lesson != null -> stringResource(R.string.skill_good)
         way != null && ui.hint == Hint.MOVE_CLOSER -> stringResource(R.string.reach_closer, way.zoom)
@@ -476,7 +506,10 @@ private fun Notices(ui: CameraUi, hints: Boolean, onReach: () -> Unit) {
     }
     if (hint != null) Row(
         Modifier.padding(bottom = 6.dp).clip(CircleShape).background(if (good) Confirm else Shade)
-            .then(if (way?.centred == true) Modifier.clickable(role = Role.Button, onClick = onReach) else Modifier).padding(16.dp, 8.dp),
+            .then(
+                if (way?.centred == true) Modifier.clickable(role = Role.Button, onClick = actions.reach)
+                else if (coaching?.say == Say.USE_LENS) Modifier.clickable(role = Role.Button) { actions.focal(lens(coaching.amount, ui.stops)) } else Modifier,
+            ).padding(16.dp, 8.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
         if (way != null && !way.centred && ui.burst == 0) Arrow(way.target!!)
@@ -556,7 +589,8 @@ private fun Guides(ui: CameraUi, ratio: Float) {
         if (inside.width < size.width - 1) for (x in listOf(0f, inside.right)) drawRect(Shade, Offset(x, 0f), Size(inside.left, size.height))
         if (inside.height < size.height - 1) for (y in listOf(0f, inside.bottom)) drawRect(Shade, Offset(0f, y), Size(size.width, inside.top))
 
-        if (ui.skill != null) skillGuide(ui.skill.way.guide, inside)
+        val way = ui.skill?.way ?: ui.angle?.way
+        if (way != null) skillGuide(way.guide, inside)
         else if (ui.settings.grid) for (i in 1..2) {
             val x = inside.left + inside.width * i / 3
             val y = inside.top + inside.height * i / 3
@@ -603,6 +637,12 @@ private fun Guides(ui: CameraUi, ratio: Float) {
             val angle = Math.toRadians(-tilt.toDouble())
             val reach = Offset(cos(angle).toFloat(), sin(angle).toFloat()) * 44.dp.toPx()
             for ((color, width) in listOf(Color(0x80000000) to 5.dp, Color.White to 2.5.dp)) drawLine(color, center - reach, center + reach, width.toPx(), StrokeCap.Round)
+        }
+        if (ui.idea != null) {
+            val ready = ui.coaching?.say == Say.READY
+            pose(ui.idea.shape, inside, if (ready) Confirm else Color.White, 2.dp.toPx(), ui.idea.flipped, ui.turns, accent)
+            if (ready) corners(inside.deflate(9.dp.toPx()), Confirm, 26.dp.toPx())
+            return@Canvas
         }
         ui.lesson?.frame?.let { frame ->
             goalFrame(frame, good, accent)

@@ -68,9 +68,9 @@ class LookThumbs {
     private companion object { const val SIDE = 120.0 }
 }
 
-/** @param suggested gets a small star; @param strength is written on the chosen look, which opens it when tapped again */
+/** @param suggested gets a small star; @param small for a lower strip; @param strength is written on the chosen look, which opens it when tapped again */
 @Composable
-fun LookStrip(thumbs: Map<Look, Bitmap>, selected: Look, suggested: Look?, enabled: Boolean = true, strength: Float? = null, onPick: (Look) -> Unit) {
+fun LookStrip(thumbs: Map<Look, Bitmap>, selected: Look, suggested: Look?, enabled: Boolean = true, strength: Float? = null, small: Boolean = false, onPick: (Look) -> Unit) {
     val state = rememberLazyListState()
     LaunchedEffect(selected) { state.animateScrollToItem((selected.ordinal - 2).coerceAtLeast(0)) }
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -86,7 +86,7 @@ fun LookStrip(thumbs: Map<Look, Bitmap>, selected: Look, suggested: Look?, enabl
                 ) {
                     val shape = RoundedCornerShape(10.dp)
                     Box(
-                        Modifier.size(56.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
+                        Modifier.size(56.dp, if (small) 42.dp else 56.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
                             .then(if (on) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
                     ) {
                         thumbs[look]?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
