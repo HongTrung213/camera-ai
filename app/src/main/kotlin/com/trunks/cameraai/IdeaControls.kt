@@ -30,6 +30,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,9 +72,11 @@ import com.trunks.cameraai.imaging.PoseShape
 import com.trunks.cameraai.imaging.Say
 import com.trunks.cameraai.imaging.Spot
 import com.trunks.cameraai.imaging.Stage
+import com.trunks.cameraai.imaging.Vantage
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 enum class AiTab(@param:StringRes val label: Int, @param:StringRes val switch: Int) { POSES(R.string.tab_poses, R.string.ai_poses), ANGLES(R.string.tab_angles, R.string.ai_angles), COLORS(R.string.tab_colors, 0) }
 
@@ -195,6 +200,8 @@ private val Better.label: Int
         Better.LESS_SKY -> R.string.frame_less_sky
         Better.LESS_GROUND -> R.string.frame_less_ground
         Better.SIMPLER -> R.string.frame_simpler
+        Better.SYMMETRY -> R.string.frame_symmetry
+        Better.LINES -> R.string.frame_lines
     }
 
 /** The name opens the tab, the switch beside it turns that kind of suggestion on or off. */
@@ -307,6 +314,63 @@ fun PoseTip(idea: Idea, place: Place?, offered: Boolean) = Column(
         color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
     )
     Text(stringResource(idea.how), color = Color.White, fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
+}
+
+private val Vantage.words: Pair<Int, Int>
+    get() = when (this) {
+        Vantage.WAVES -> R.string.view_waves to R.string.view_waves_how
+        Vantage.MIRROR -> R.string.view_mirror to R.string.view_mirror_how
+        Vantage.FOREGROUND -> R.string.view_foreground to R.string.view_foreground_how
+        Vantage.SHORE -> R.string.view_shore to R.string.view_shore_how
+        Vantage.LAYERS -> R.string.view_layers to R.string.view_layers_how
+        Vantage.PATH -> R.string.view_path to R.string.view_path_how
+        Vantage.CROWNS -> R.string.view_crowns to R.string.view_crowns_how
+        Vantage.LONELY -> R.string.view_lonely to R.string.view_lonely_how
+        Vantage.THROUGH -> R.string.view_through to R.string.view_through_how
+        Vantage.ONE_FLOWER -> R.string.view_one_flower to R.string.view_one_flower_how
+        Vantage.TABLE_TOP -> R.string.view_table_top to R.string.view_table_top_how
+        Vantage.TABLE_SIDE -> R.string.view_table_side to R.string.view_table_side_how
+        Vantage.CORNER -> R.string.view_corner to R.string.view_corner_how
+        Vantage.WINDOW_FRAME -> R.string.view_window_frame to R.string.view_window_frame_how
+        Vantage.ROAD -> R.string.view_road to R.string.view_road_how
+        Vantage.CROWDED -> R.string.view_crowded to R.string.view_crowded_how
+        Vantage.PUDDLE -> R.string.view_puddle to R.string.view_puddle_how
+        Vantage.FROM_ABOVE -> R.string.view_from_above to R.string.view_from_above_how
+        Vantage.CLIMB -> R.string.view_climb to R.string.view_climb_how
+        Vantage.FACADE -> R.string.view_facade to R.string.view_facade_how
+        Vantage.LOOK_UP -> R.string.view_look_up to R.string.view_look_up_how
+        Vantage.GATE -> R.string.view_gate to R.string.view_gate_how
+        Vantage.ROOF -> R.string.view_roof to R.string.view_roof_how
+        Vantage.HIGH_UP -> R.string.view_high_up to R.string.view_high_up_how
+        Vantage.BIG_SKY -> R.string.view_big_sky to R.string.view_big_sky_how
+        Vantage.SILHOUETTE -> R.string.view_silhouette to R.string.view_silhouette_how
+    }
+
+/** Where to stand for a view of [place]. After a while only its name stays, so that the view can be seen; a tap opens it again. */
+@Composable
+fun ViewTip(view: Vantage, place: Place, mm: Float, stops: List<Int>, onLens: (Int) -> Unit, onNext: (() -> Unit)?) {
+    var open by remember(view, place) { mutableStateOf(true) }
+    var kept by remember(view, place) { mutableStateOf(false) }
+    LaunchedEffect(view, place) { delay(10_000); if (!kept) open = false }
+    val (name, how) = view.words
+    Column(
+        Modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(12.dp)).background(Shade).clickable(role = Role.Button) { open = !open; kept = true }.padding(horizontal = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(stringResource(R.string.view_place, stringResource(place.label), stringResource(name)), Modifier.padding(vertical = if (open) 8.dp else 11.dp), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        if (!open) return@Column
+        Text(stringResource(how), color = Color.White, fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
+        // Only a lens the phone has and that is not in use.
+        val lens = view.mm?.let { wanted -> stops.minByOrNull { abs(it - wanted) }?.takeIf { abs(it - wanted) < wanted * .4f && abs(it - mm) > it * .15f } }
+        if (lens == null && onNext == null) Box(Modifier.height(8.dp)) else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (lens != null) TipKey(stringResource(R.string.use_lens, lens)) { onLens(lens) }
+            if (onNext != null) TipKey(stringResource(R.string.other_view), onNext)
+        }
+    }
+}
+
+@Composable
+private fun TipKey(text: String, onClick: () -> Unit) = Box(Modifier.height(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp), Alignment.Center) {
+    Text(text, color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable

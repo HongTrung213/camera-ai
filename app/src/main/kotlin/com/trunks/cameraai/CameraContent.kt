@@ -46,6 +46,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -86,6 +87,7 @@ import com.trunks.cameraai.imaging.Say
 import com.trunks.cameraai.imaging.ShotPlan
 import com.trunks.cameraai.imaging.SkillId
 import com.trunks.cameraai.imaging.Stage
+import com.trunks.cameraai.imaging.Vantage
 import com.trunks.cameraai.imaging.ZoomScale
 import kotlin.math.abs
 import kotlin.math.cos
@@ -261,6 +263,12 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FlipPose(actions.flipPose); NextPose(actions.nextPose) }
                                     }
                                     if (ui.idea != null && info && (fresh || ui.coaching?.say == Say.COPY_POSE)) PoseTip(ui.idea.idea, ui.place, ui.offered)
+                                    // Views have nobody to pose, so it is the camera that needs a good place.
+                                    if (ui.mode == CameraMode.AI && ui.skill == null && ui.idea == null && ui.people == 0 && ui.place != null && !ui.front && tab != AiTab.COLORS && info && ui.settings.coach && ui.settings.aiAngles) {
+                                        val views = remember(ui.place) { Vantage.of(ui.place) }
+                                        var at by remember(ui.place) { mutableIntStateOf(0) }
+                                        views.getOrNull(at)?.let { ViewTip(it, ui.place, ui.mm, ui.stops, actions.focal, if (views.size > 1) ({ at = (at + 1) % views.size }) else null) }
+                                    }
                                     if (ui.mode == CameraMode.LONG) TrailsSwitch(ui.settings, actions.settings)
                                     // One more idea, but not while the user is busy with the first.
                                     if (ui.skill == null && info && ui.settings.coach && !pro && !ui.mode.isScan && ui.direction?.stage != Stage.GUIDING) {

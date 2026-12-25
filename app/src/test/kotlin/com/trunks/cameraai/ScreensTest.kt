@@ -211,6 +211,25 @@ class ScreensTest {
         rule.onNodeWithText("Dáng khác").assertDoesNotExist()
     }
 
+    @Test fun ai_view() {
+        var used = 0
+        show("ai_view") { CameraContent(ai(Place.MOUNTAIN).copy(direction = way(Box(.1f, -.15f, 1f, .75f)), frames = frames("coffee")), CameraActions(focal = { used = it }), startTab = AiTab.ANGLES) { Scene("coffee") } }
+        rule.onNodeWithText("Đồi núi: Thêm vật ở gần").assertIsDisplayed()
+        rule.onNodeWithText("Góc khác").performClick()
+        rule.onNodeWithText("Đồi núi: Xếp lớp cảnh xa").assertIsDisplayed()
+        rule.onNodeWithText("75 mm").performClick()
+        assertEquals(75, used)
+        rule.onNodeWithText("Đồi núi: Xếp lớp cảnh xa").performClick()
+        rule.onNodeWithText("Góc khác").assertDoesNotExist()
+    }
+
+    @Test fun ai_view_is_not_for_people() {
+        show("ai_view_off") { CameraContent(ai(Place.SEA).copy(people = 1), CameraActions(), startTab = AiTab.ANGLES) { Scene("coffee") } }
+        rule.onNodeWithText("Góc khác").assertDoesNotExist()
+    }
+
+    @Test @Config(qualifiers = "vi-w360dp-h640dp-xhdpi") fun small_view() = show("small_view") { CameraContent(ai(Place.SUNSET).copy(mm = 75f), CameraActions(), startTab = AiTab.ANGLES) { Scene("coffee") } }
+
     @Test fun ai_framing_is_reached() {
         show("ai_reached") { CameraContent(ai(Place.CAFE).copy(hint = Hint.GOOD, tilt = 0f, direction = Direction(Stage.READY, Hint.GOOD, arrived = true)), CameraActions(), startTab = AiTab.ANGLES) { Scene("coffee") } }
         rule.onNodeWithText("Đúng khung rồi, bấm chụp").assertIsDisplayed()

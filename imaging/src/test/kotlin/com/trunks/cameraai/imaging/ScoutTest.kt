@@ -54,10 +54,11 @@ class ScoutTest {
 
     @Test fun `a view gets its horizon on a third`() {
         val scout = Scout(emptyList(), null, Lay(.5f))
-        val shots = scout.choose(FloatArray(scout.parts.size) { if (it == 0) 3f else 3.5f })
+        val shots = scout.choose(FloatArray(scout.parts.size) { if (it == 0) 3f else 3.5f }).filter { it.why != Better.SIMPLER }
         assertTrue(shots.isNotEmpty())
         for ((box, why) in shots) assertEquals(if (why == Better.LESS_SKY) 1 / 3f else 2 / 3f, (.5f - box.top) / box.height, .05f)
-        assertTrue("a good one stays as it is", Scout(emptyList(), null, Lay(1 / 3f)).parts.none { abs((1 / 3f - it.top) / it.height - 1 / 3f) < .02f && it.width < 1 })
+        assertTrue("the view stays wide", shots.all { it.box.width > .99f })
+        assertTrue("a good one stays as it is", Scout(emptyList(), null, Lay(1 / 3f)).choose(FloatArray(200) { 3f }).none { it.why == Better.LESS_SKY })
     }
 
     @Test fun `turns the camera towards something at the side`() {
@@ -89,5 +90,42 @@ class ScoutTest {
             assertEquals(420 / 640f, box!!.centerX, .03f)
             assertEquals(200 / 480f, box.centerY, .03f)
         }
+    }
+
+    @Test fun `the richer side of a view comes first`() {
+        fun first(sky: Float) = Scout(emptyList(), null, Lay(.5f, sky = sky)).even().first().why
+        assertEquals(Better.LESS_GROUND, first(.4f))
+        assertEquals(Better.LESS_SKY, first(-.4f))
+    }
+
+    /** A road through a plain, that runs to a point at [x] of the width. */
+    private fun road(x: Double): Mat {
+        val view = Mat(480, 640, CvType.CV_8UC3, Scalar(150.0, 190.0, 240.0))
+        view.submat(200, 480, 0, 640).setTo(Scalar(90.0, 120.0, 60.0))
+        val end = org.opencv.core.Point(640 * x, 200.0)
+        for (foot in listOf(-60, 60, 250, 390, 580, 700)) Imgproc.line(view, end, org.opencv.core.Point(foot.toDouble(), 480.0), Scalar(240.0, 240.0, 240.0), 6)
+        return view
+    }
+
+    @Test fun `a road leads into the middle`() {
+        val lay = Lay.of(road(.62))
+        assertEquals(.62f, lay.meeting!!.x, .03f)
+        val shot = Scout(emptyList(), null, lay).even().first { it.why == Better.LINES }
+        assertEquals(.12f, shot.box.left, .03f)
+    }
+
+    @Test fun `both sides alike are put in the middle, a horizon alone is not`() {
+        val view = Mat(480, 640, CvType.CV_8UC3, Scalar(200.0, 200.0, 200.0))
+        for (side in listOf(-1, 1)) for (n in 1..3) Imgproc.rectangle(view, org.opencv.core.Point(380.0 + side * n * 60 - 12, 100.0 + n * 40), org.opencv.core.Point(380.0 + side * n * 60 + 12, 400.0), Scalar(40.0, 40.0, 60.0), -1)
+        assertEquals(380 / 640f, Lay.of(view).mirror!!, .03f)
+        view.setTo(Scalar(150.0, 190.0, 240.0))
+        view.submat(240, 480, 0, 640).setTo(Scalar(60.0, 90.0, 40.0))
+        assertNull(Lay.of(view).mirror)
+        assertNull(Lay.of(view).meeting)
+    }
+
+    @Test fun `every place has several vantage points`() {
+        for (place in Place.entries) assertTrue("$place", Vantage.of(place).isNotEmpty())
+        assertEquals(Vantage.WAVES, Vantage.of(Place.SEA).first())
     }
 }

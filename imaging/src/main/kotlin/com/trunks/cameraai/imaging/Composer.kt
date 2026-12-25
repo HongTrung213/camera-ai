@@ -128,7 +128,7 @@ data class Framings(val now: Float, val best: List<Framing>) {
 }
 
 /** Why a framing is better than the present picture. */
-enum class Better { CENTRED, THIRD, CLOSER, LESS_SKY, LESS_GROUND, SIMPLER }
+enum class Better { CENTRED, THIRD, CLOSER, LESS_SKY, LESS_GROUND, SIMPLER, SYMMETRY, LINES }
 
 /** Judges parts of a picture: the network's marks, put right with what is known about the subjects. */
 object Framer {

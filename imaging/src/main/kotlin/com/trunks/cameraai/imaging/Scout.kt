@@ -5,8 +5,11 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import java.nio.FloatBuffer
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
+import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.Size
@@ -76,8 +79,14 @@ class SubjectFinder(model: ByteArray, threads: Int = 2) : AutoCloseable {
  *
  * @param horizon where sky or a wall meets the ground, from the top of the picture, or null when there is no clear line
  * @param detail how much there is to see in each cell of a square grid, row by row; all together 1
+ * @param mirror the upright line to both sides of which the picture is the same, from the left, or null
+ * @param meeting where lines from both sides run together in the distance, or null
+ * @param sky how much more there is to see above the horizon than below it, from -1 to 1
  */
-class Lay(val horizon: Float?, private val detail: FloatArray? = null) {
+class Lay(
+    val horizon: Float?, private val detail: FloatArray? = null,
+    val mirror: Float? = null, val meeting: Spot? = null, val sky: Float = 0f,
+) {
     /** How much of what there is to see lies in a part of the picture, compared with its size. */
     fun fullness(part: Box): Float {
         detail ?: return 1f
@@ -113,8 +122,108 @@ class Lay(val horizon: Float?, private val detail: FloatArray? = null) {
             }
             val all = detail.sum()
             for (i in detail.indices) detail[i] /= all
-            return Lay((best / SIDE.toFloat()).takeIf { change[best] >= CLEAR && best in SIDE / 8..SIDE * 7 / 8 }, detail)
+            val horizon = (best / SIDE.toFloat()).takeIf { change[best] >= CLEAR && best in SIDE / 8..SIDE * 7 / 8 }
+
+            return Lay(horizon, detail, mirror(FloatArray(SIDE * SIDE) { at(it % SIDE, it / SIDE, 0).toFloat() }), meeting(rgb), horizon?.let { interest(::at, 0, best) - interest(::at, best, SIDE) } ?: 0f)
         }
+
+        /** The line to both sides of which the picture is the same. */
+        private fun mirror(light: FloatArray): Float? {
+            val all = Mat(SIDE, SIDE, CvType.CV_32F)
+            all.put(0, 0, light)
+            val soft = Mat()
+            Imgproc.GaussianBlur(all, soft, Size(), 6.0)
+            // Only shapes count, not where it is lighter.
+            Core.subtract(all, soft, all)
+            Imgproc.GaussianBlur(all, all, Size(), .8)
+            val shapes = FloatArray(SIDE * SIDE)
+            all.get(0, 0, shapes)
+            listOf(all, soft).forEach { it.release() }
+            val (axis, best) = (SIDE * 3 / 10..SIDE * 7 / 10).map { it to alike(shapes, it) }.maxBy { it.second }
+            return (axis / SIDE.toFloat()).takeIf { best > MIRRORED }
+        }
+
+        /** How far the left of [axis] is the same as the right, up to 1. */
+        private fun alike(shapes: FloatArray, axis: Int): Float {
+            val reach = min(axis, SIDE - axis)
+            var product = 0f; var first = 0f; var second = 0f
+            for (y in 0 until SIDE) {
+                fun left(i: Int) = shapes[y * SIDE + axis - 1 - i]
+                fun right(i: Int) = shapes[y * SIDE + axis + i]
+                // Without what is the same all along the row, or any horizon would be a mirror image of itself.
+                var mean = 0f
+                for (i in 0 until reach) mean += (left(i) + right(i)) / (2 * reach)
+                for (i in 0 until reach) { val a = left(i) - mean; val b = right(i) - mean; product += a * b; first += a * a; second += b * b }
+            }
+            return if (min(first, second) < reach * SIDE * 100f) 0f else product / sqrt(first * second)
+        }
+
+        /** How colourful and how rich in contrast some rows are, from 0 to 1. */
+        private fun interest(at: (Int, Int, Int) -> Int, from: Int, to: Int): Float {
+            var colour = 0f; var sum = 0f; var squares = 0f
+            val n = (to - from) * SIDE
+            for (y in from until to) for (x in 0 until SIDE) {
+                colour += hypot(at(x, y, 1) - 128f, at(x, y, 2) - 128f)
+                val l = at(x, y, 0).toFloat()
+                sum += l; squares += l * l
+            }
+            val spread = sqrt(max(0f, squares / n - (sum / n) * (sum / n)))
+            return (colour / n / 80 + spread / 100).coerceAtMost(1f)
+        }
+
+        /** Where roads, rails or rows of houses run to. */
+        private fun meeting(rgb: Mat): Spot? {
+            val scale = 320.0 / max(rgb.cols(), rgb.rows())
+            val gray = Mat()
+            Imgproc.resize(rgb, gray, Size(), scale, scale, Imgproc.INTER_AREA)
+            Imgproc.cvtColor(gray, gray, Imgproc.COLOR_RGB2GRAY)
+            Imgproc.GaussianBlur(gray, gray, Size(5.0, 5.0), 0.0)
+            val edges = Mat()
+            Imgproc.Canny(gray, edges, 40.0, 110.0)
+            val lines = Mat()
+            Imgproc.HoughLinesP(edges, lines, 1.0, Math.PI / 180, 28, 30.0, 5.0)
+            val w = gray.cols()
+            val h = gray.rows()
+            val all = (0 until lines.rows()).map { n -> IntArray(4).also { lines.get(n, 0, it) } }
+            listOf(gray, edges, lines).forEach { it.release() }
+            // Upright and level ones run nowhere.
+            val slanted = all.map { Line(it[0].toFloat(), it[1].toFloat(), it[2].toFloat(), it[3].toFloat()) }.filter { it.steepness in .17f..5.7f }.sortedByDescending { it.length }.take(60)
+            val total = slanted.sumOf { it.length.toDouble() }.toFloat()
+            if (slanted.size < 5) return null
+            var best: Spot? = null
+            var most = 0f
+            for (i in slanted.indices) for (j in 0 until i) {
+                val at = slanted[i].crossing(slanted[j]) ?: continue
+                if (at.x < w * .15f || at.x > w * .85f || at.y < h * .15f || at.y > h * .8f) continue
+                val towards = slanted.filter { it.misses(at) < 4f && it.awayFrom(at) > it.length * .1f }
+                // The edges of a way come from below on both sides, so that the picture really has depth.
+                val left = towards.filter { it.middleX < at.x && it.middleY > at.y }.sumOf { it.length.toDouble() }.toFloat()
+                val right = towards.filter { it.middleX > at.x && it.middleY > at.y }.sumOf { it.length.toDouble() }.toFloat()
+                val length = towards.sumOf { it.length.toDouble() }.toFloat()
+                if (towards.size >= 5 && min(left, right) >= h * .22f && length > most) { most = length; best = Spot(at.x / w, at.y / h) }
+            }
+            return best.takeIf { most > max(total * .5f, 380f) }
+        }
+
+        private class Line(val x1: Float, val y1: Float, val x2: Float, val y2: Float) {
+            val length = hypot(x2 - x1, y2 - y1)
+            val middleX = (x1 + x2) / 2
+            val middleY = (y1 + y2) / 2
+            val steepness = abs(y2 - y1) / max(.01f, abs(x2 - x1))
+            fun misses(p: Spot) = abs((x2 - x1) * (y1 - p.y) - (x1 - p.x) * (y2 - y1)) / length
+            /** From the nearer end. */
+            fun awayFrom(p: Spot) = min(hypot(x1 - p.x, y1 - p.y), hypot(x2 - p.x, y2 - p.y))
+            fun crossing(o: Line): Spot? {
+                val d = (x1 - x2) * (o.y1 - o.y2) - (y1 - y2) * (o.x1 - o.x2)
+                // Nearly the same direction.
+                if (abs(d) < length * o.length * .2f) return null
+                val a = x1 * y2 - y1 * x2
+                val b = o.x1 * o.y2 - o.y1 * o.x2
+                return Spot((a * (o.x1 - o.x2) - (x1 - x2) * b) / d, (a * (o.y1 - o.y2) - (y1 - y2) * b) / d)
+            }
+        }
+
+        private const val MIRRORED = .56f
 
         private const val SIDE = 64
         private const val BAND = 4
@@ -190,15 +299,18 @@ class Scout(found: List<Detection>, standout: Box?, private val lay: Lay) {
     }
 
     private fun ofView(all: MutableList<Pair<Better?, Box>>) {
+        // A scene with a middle keeps it there.
+        val axis = lay.mirror ?: lay.meeting?.x
         val horizon = lay.horizon
         for (size in SIZES.filter { it >= .7f }) for (i in 0..4) {
             val left = (1 - size) * i / 4
             if (horizon != null) for ((goal, why) in listOf(1 / 3f to Better.LESS_SKY, 2 / 3f to Better.LESS_GROUND)) {
                 if (abs(horizon - goal) > .07f) place(left, horizon - goal * size, size)?.let { all += why to it }
-            } else for (j in 0..4) {
+            }
+            for (j in 0..4) {
                 // Not into the empty sky.
                 val box = Box(left, (1 - size) * j / 4, left + size, (1 - size) * j / 4 + size)
-                if (lay.fullness(box) > 1f) all += Better.SIMPLER to box
+                if (lay.fullness(box) > 1f && (axis == null || abs((axis - box.left) / box.width - .5f) < .04f)) all += Better.SIMPLER to box
             }
         }
     }
@@ -227,10 +339,30 @@ class Scout(found: List<Detection>, standout: Box?, private val lay: Lay) {
         val best = parts.indices.drop(1).filter { parts[it].iou(Framer.WHOLE) < .85f }.groupBy { ideas[it] }.mapNotNull { (why, those) ->
             those.maxByOrNull(::total)?.let { Shot(parts[it], why!!, total(it) - now) }
         }
+        // The camera is rather turned than taken closer, as a view should stay wide.
+        val views = ofScene(best)
         val least = if (subject != null) -.1f else if (lay.horizon != null) 0f else .25f
         val kept = ArrayList<Shot>()
-        for (shot in best.sortedByDescending { it.gain }) if (shot.gain > least && kept.none { it.box.iou(shot.box) > .72f }) kept += shot
-        return kept.ifEmpty { turned() }
+        for (shot in (views + best.filter { b -> views.none { it.why == b.why } }).sortedByDescending { it.gain }) if (shot.gain > (if (shot.why == Better.SIMPLER) .25f else least) && kept.none { it.box.iou(shot.box) > .72f }) kept += shot
+        return kept.take(3).ifEmpty { turned() }
+    }
+
+    /** What the scene itself asks for: its middle in the middle, its lines running there, its horizon on a third. */
+    private fun ofScene(cuts: List<Shot>): List<Shot> {
+        // Whoever photographs somebody or something near does not care about the walls behind.
+        if (subject != null && (things.any { it.isPerson } || subject.area > .3f)) return emptyList()
+        val shots = ArrayList<Shot>()
+        fun turn(dx: Float, dy: Float, why: Better, gain: Float) { if (max(abs(dx), abs(dy)) in .05f..0.3f) shots += Shot(Box(dx, dy, 1 + dx, 1 + dy), why, gain) }
+        val meeting = lay.meeting
+        val mirror = lay.mirror
+        if (mirror != null) turn(mirror - .5f, 0f, Better.SYMMETRY, .6f)
+        else if (meeting != null && abs(meeting.x - .5f) < .25f) turn(meeting.x - .5f, 0f, Better.LINES, .5f)
+        val horizon = lay.horizon ?: return shots
+        if (subject == null) for ((goal, why) in listOf(1 / 3f to Better.LESS_SKY, 2 / 3f to Better.LESS_GROUND)) {
+            val gain = cuts.find { it.why == why }?.gain ?: continue
+            turn(0f, horizon - goal, why, gain + if ((why == Better.LESS_GROUND) == (lay.sky > 0)) .2f else -.1f)
+        }
+        return shots
     }
 
     /**
