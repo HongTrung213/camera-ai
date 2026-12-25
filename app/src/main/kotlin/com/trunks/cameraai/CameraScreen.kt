@@ -63,6 +63,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.trunks.cameraai.imaging.AngleFirst
 import com.trunks.cameraai.imaging.ColorAdvice
 import com.trunks.cameraai.imaging.ColorCube
 import com.trunks.cameraai.imaging.ColorGuide
@@ -166,6 +167,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     /** In the AI mode: the pose to copy, and the place if the user said it. */
     var idea by remember { mutableStateOf<IdeaCoach?>(null) }
     val proposer = remember { Proposer(model.engine.poses) }
+    val angleFirst = remember { AngleFirst() }
     val pictures by produceState(emptyMap<String, Bitmap>()) { value = withContext(Dispatchers.IO) { model.engine.posePictures } }
     var tab by remember { mutableStateOf(AiTab.POSES) }
     var looking by remember { mutableStateOf<FrameAnalyzer?>(null) }
@@ -329,15 +331,19 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     /** Puts what the assistant has decided on the screen. */
     fun showProposal() {
         val now = proposer.now
-        if (now?.idea != idea?.idea) idea = now?.let { p -> model.engine.poses[p.idea.pose]?.let { IdeaCoach(p.idea, it) } }
+        // A pose that nobody asked for waits until the framing is right.
+        val shown = now?.takeIf { proposer.byHand || angleFirst.over }
+        if (shown?.idea != idea?.idea) idea = shown?.let { p -> model.engine.poses[p.idea.pose]?.let { IdeaCoach(p.idea, it) } }
         order = now?.order.orEmpty()
-        offered = now != null && !proposer.byHand
+        offered = shown != null && !proposer.byHand
     }
 
     fun propose(sight: Sight) {
         if (model.mode.value != CameraMode.AI || model.skill.value != null || busy) return
         if (!settingsNow.aiPoses || !settingsNow.coach) proposer.forget()
         else proposer.next(Glance(saidPlace ?: sight.place, sight.people, sight.bodies, sight.aspect, front), SystemClock.elapsedRealtime())
+        if (proposer.now == null) angleFirst.forget()
+        else if (!angleFirst.over && angleFirst.next(sight.direction?.stage, SystemClock.elapsedRealtime())) looking?.lookAgain()
         showProposal()
     }
 
@@ -458,8 +464,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
         ),
         CameraActions(
             shoot = ::press,
-            mode = { if (it != mode) { if (active != null) model.stopSkill(it) else model.mode.value = it; taken = null; proposer.forget(); showProposal(); quickEv = 0f; focusSpot = null } },
-            flip = { front = !front; proposer.forget(); showProposal() },
+            mode = { if (it != mode) { if (active != null) model.stopSkill(it) else model.mode.value = it; taken = null; proposer.forget(); angleFirst.forget(); showProposal(); quickEv = 0f; focusSpot = null } },
+            flip = { front = !front; proposer.forget(); angleFirst.forget(); showProposal() },
             flash = { flash = !flash },
             timer = { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } },
             settings = model::change,

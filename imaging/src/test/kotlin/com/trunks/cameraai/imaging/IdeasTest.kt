@@ -6,6 +6,7 @@ import kotlin.math.tan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
@@ -178,5 +179,24 @@ class IdeasTest {
         assertEquals(Place.CAFE, Place.entries.maxBy { likely[it.ordinal] })
         assertNotNull(PlaceMemory().next(likely))
         Unit
+    }
+
+    @Test fun `the pose waits for the framing`() {
+        val turn = AngleFirst()
+        assertTrue("somebody came", turn.next(Stage.READY, 0))
+        assertFalse(turn.next(Stage.READY, 50))
+        assertFalse("the old framing does not count", turn.over)
+        turn.next(Stage.LOOKING, 100)
+        turn.next(Stage.GUIDING, 2000)
+        assertFalse(turn.over)
+        turn.next(Stage.READY, 5000)
+        assertTrue(turn.over)
+        turn.forget()
+        assertFalse(turn.next(null, 6000))
+        assertTrue("without framings the pose comes at once", turn.over)
+        turn.forget()
+        turn.next(Stage.LOOKING, 7000)
+        turn.next(Stage.GUIDING, 19_500)
+        assertTrue("not for ever", turn.over)
     }
 }

@@ -129,3 +129,39 @@ class Proposer(private val shapes: Map<String, PoseShape>) {
         const val GONE = 15000L
     }
 }
+
+/** Lets the way to a good framing come first and the pose after it, as both at once would be too much to follow. */
+class AngleFirst {
+    private var since: Long? = null
+    private var looked = false
+
+    /** Whether it is the pose's turn. */
+    var over = false
+        private set
+
+    /**
+     * @param stage how far the search for a framing is, or null when there is none
+     * @param time in milliseconds
+     * @return whether framings have to be looked for anew, because somebody has just come into the picture
+     */
+    fun next(stage: Stage?, time: Long): Boolean {
+        val start = since
+        if (start == null) {
+            since = time
+            over = stage == null
+            return !over
+        }
+        // What was found before somebody came does not count.
+        if (stage == Stage.LOOKING || stage == Stage.GUIDING) looked = true
+        if (stage == null || looked && stage != Stage.LOOKING && stage != Stage.GUIDING || time - start > ENOUGH) over = true
+        return false
+    }
+
+    /** There is no pose to wait for. */
+    fun forget() { since = null; looked = false; over = false }
+
+    private companion object {
+        /** Nobody should have to stand around for longer without a pose. */
+        const val ENOUGH = 12_000L
+    }
+}

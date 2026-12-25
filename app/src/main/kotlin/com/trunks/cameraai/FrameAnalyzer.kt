@@ -166,6 +166,7 @@ class FrameAnalyzer(
         if (goal != taught) { taught = goal; lesson = null }
         lesson = goal?.let { SkillCoach.teach(it, seen, aspect, lesson) }
         val direction = if (goal != null || !coach() || !framing()) null else {
+            if (anew) { anew = false; director.reset() }
             asked?.let { asked = null; if (it < 0) director.leave(now) else director.pick(it, now) }
             director.next(scene, found, motion.shake, now, canZoom())
         }
@@ -204,6 +205,9 @@ class FrameAnalyzer(
     /** Goes to one of the framings, or with -1 to none. Called from the screen. */
     fun pick(option: Int) { asked = option }
 
+    /** Looks for framings from the beginning. Called from the screen. */
+    fun lookAgain() { anew = true }
+
     private fun picture(scene: Mat, box: Box): Bitmap {
         // What lies outside the present picture is not known yet and stays dark.
         val whole = Mat()
@@ -219,6 +223,7 @@ class FrameAnalyzer(
     }
 
     @Volatile private var asked: Int? = null
+    @Volatile private var anew = false
     private var frames = emptyList<FramePick>()
     /** Number of the find the pictures are of. */
     private var pictured = 0
