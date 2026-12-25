@@ -130,13 +130,13 @@ data class Framings(val now: Float, val best: List<Framing>) {
 /** Why a framing is better than the present picture. */
 enum class Better { CENTRED, THIRD, CLOSER, LESS_SKY, LESS_GROUND, SIMPLER }
 
-/** Looks for the best framing inside a picture: the network's marks, put right with what is known about the subjects. */
+/** Judges parts of a picture: the network's marks, put right with what is known about the subjects. */
 object Framer {
     val WHOLE = Box(0f, 0f, 1f, 1f)
     /** The smallest part worth cutting out of a finished photo. */
     private const val SMALLEST_CUT = .68f
     /** Photographers fill the frame more than the network does: found on 523 photos with framings chosen by experts. */
-    private const val CLOSER_BONUS = .3f
+    internal const val CLOSER_BONUS = .3f
     /** Cutting a finished photo costs pixels, so that has to be worth it. */
     private const val CUT_COST = .9f
     /** An improvement below this can not be seen. */
@@ -147,7 +147,7 @@ object Framer {
     /** Parts of the same shape as the picture, the picture itself first. */
     val PARTS: List<Box> = buildList {
         add(WHOLE)
-        for (size in listOf(.94f, .88f, .82f, .76f, .72f, SMALLEST_CUT, .6f, .52f)) {
+        for (size in listOf(.94f, .88f, .82f, .76f, .72f, SMALLEST_CUT)) {
             val steps = ((1 - size) / .055f).roundToInt().coerceAtLeast(1)
             for (i in 0..steps) for (j in 0..steps) {
                 val x = (1 - size) * i / steps
@@ -157,15 +157,11 @@ object Framer {
         }
     }
 
-    /**
-     * @param marks the network's mark for each of [PARTS]
-     * @param cut the parts are to be cut out of a finished photo, instead of going there with the camera
-     */
-    fun choose(marks: FloatArray, found: List<Detection>, count: Int = 3, cut: Boolean = false): Framings {
+    /** Better parts to cut out of a finished photo. @param marks the network's mark for each of [PARTS] */
+    fun choose(marks: FloatArray, found: List<Detection>, count: Int): Framings {
         val main = CompositionCoach.pickSubject(found)
         val things = found.filter { !it.isBackdrop && main != null && (it === main || it.box.area > main.box.area * .3f) }
-        val closer = if (cut) -CUT_COST else CLOSER_BONUS
-        val total = FloatArray(PARTS.size) { if (cut && PARTS[it].width < SMALLEST_CUT) Float.NEGATIVE_INFINITY else marks[it] + rules(PARTS[it], main, things) + (1 - PARTS[it].width) * closer }
+        val total = FloatArray(PARTS.size) { marks[it] + rules(PARTS[it], main, things) - (1 - PARTS[it].width) * CUT_COST }
         val best = ArrayList<Framing>()
         for (i in PARTS.indices.drop(1).sortedByDescending { total[it] }) {
             if (best.size == count || total[i] < total[0]) break
@@ -222,22 +218,6 @@ object Framer {
         return sum
     }
 
-    /** What a photo of [part] does better than the whole picture, in one plain reason. */
-    fun reason(part: Box, found: List<Detection>): Better {
-        val main = CompositionCoach.pickSubject(found)
-        if (main != null) {
-            val before = abs(main.box.centerX - .5f)
-            val x = (main.box.centerX - part.left) / part.width
-            if (abs(x - .5f) < .07f && before > .07f) return Better.CENTRED
-            if (abs(abs(x - .5f) - 1 / 6f) < .05f && abs(before - 1 / 6f) > .05f) return Better.THIRD
-            return Better.CLOSER
-        }
-        // Without a subject the picture is about the view: say what is left out.
-        val above = part.top
-        val below = 1 - part.bottom
-        return if (above > below * 1.8f) Better.LESS_SKY else if (below > above * 1.8f) Better.LESS_GROUND else Better.SIMPLER
-    }
-
     /**
      * Where to look when the main subject reaches beyond the picture: the picture moved over it, or null when it is
      * whole enough. A subject cut on two opposite sides needs more room, so then the part is larger than the picture.
@@ -245,15 +225,19 @@ object Framer {
     fun makeWhole(found: List<Detection>): Box? {
         val main = CompositionCoach.pickSubject(found) ?: return null
         val box = main.box
-        val left = box.left < EDGE
-        val right = box.right > 1 - EDGE
-        val top = box.top < EDGE
-        // People and animals are often cut at the bottom on purpose, and so are things that fill the picture.
-        // Low in the picture, under a lot of empty space, they look cut off by mistake.
-        val low = box.top > .4f
-        val bottom = box.bottom > 1 - EDGE && box.height < .8f && (low || !main.isPerson)
-        if (box.area > .8f && !main.isPerson) return null
-        if (left && right || top && bottom) return Box(-.15f, -.15f, 1.15f, 1.15f)
+        // Something small in a corner is not what the photo is about.
+        if (box.area < .03f) return null
+        // Whoever fills the picture was meant to: a close portrait is cut on every side.
+        if (box.area > if (main.isPerson) .45f else .65f) return null
+        // At the side only what stands far from the middle looks cut off by mistake.
+        val aside = box.width < .6f && abs(box.centerX - .5f) > .2f
+        val left = box.left < EDGE && (aside || box.right > 1 - EDGE)
+        val right = box.right > 1 - EDGE && (aside || box.left < EDGE)
+        // Cut at the top and the bottom is a portrait as well; at the top alone the head is missing.
+        val top = box.top < EDGE && box.bottom < .95f
+        // Many things are cut at the bottom on purpose. Low in the picture, under a lot of empty space, it is a mistake.
+        val bottom = box.bottom > 1 - EDGE && box.top > .5f
+        if (left && right) return if (main.isPerson) null else Box(-.15f, -.15f, 1.15f, 1.15f)
         val dx = if (left) -.18f else if (right) .18f else 0f
         val dy = if (top) -.16f else if (bottom) (if (main.isPerson) .25f else .16f) else 0f
         if (dx == 0f && dy == 0f) return null

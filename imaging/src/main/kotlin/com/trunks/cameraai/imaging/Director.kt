@@ -146,9 +146,10 @@ data class Direction(
  * Finds good framings and leads the user to the chosen one. It looks for them while the camera is held still, and says
  * nothing of its own accord: whether a picture needs another framing is a matter of taste, so the user compares and picks.
  *
- * @param rate marks for [Framer.PARTS] of a picture
+ * @param rate marks for parts of a picture, see [Composer.rate]
+ * @param standout what stands out in a picture, see [SubjectFinder.find]
  */
-class Director(private val rate: (Mat, List<Box>) -> FloatArray) {
+class Director(private val standout: (Mat) -> Box? = { null }, private val rate: (Mat, List<Box>) -> FloatArray) {
     private val tracker = SceneTracker()
     private var stage = Stage.LOOKING
     private var options = emptyList<Box>()
@@ -246,12 +247,12 @@ class Director(private val rate: (Mat, List<Box>) -> FloatArray) {
         if (whole != null) return rest(Stage.CHOOSING, if (whole.width > 1) Hint.MOVE_BACK else towards(whole), frame, now)
         // A bare wall or a covered lens.
         if (found.isEmpty() && !tracker.start(frame)) return rest(Stage.NOTHING, Hint.NOTHING_HERE, frame, now)
-        val framings = Framer.choose(rate(frame, Framer.PARTS), found)
-        val better = framings.best.filter { it.mark - framings.now > Framer.LEAST_GAIN }.map { it.box }
+        val scout = Scout(found, standout(frame), Lay.of(frame))
+        val better = scout.choose(rate(frame, scout.parts))
         if (better.isEmpty()) return rest(Stage.READY, Hint.GOOD, frame, now)
         rest(Stage.CHOOSING, Hint.SEARCHING, frame, now)
-        options = better
-        reasons = better.map { Framer.reason(it, found) }
+        options = better.map { it.box }
+        reasons = better.map { it.why }
         finds++
     }
 

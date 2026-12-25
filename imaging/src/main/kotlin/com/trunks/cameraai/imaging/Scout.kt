@@ -1,0 +1,252 @@
+package com.trunks.cameraai.imaging
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import java.nio.FloatBuffer
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
+
+/** Finds what stands out in a picture, whatever it is, with the small U2-Net. Not thread safe. */
+class SubjectFinder(model: ByteArray, threads: Int = 2) : AutoCloseable {
+    private val env = OrtEnvironment.getEnvironment()
+    private val session = env.createSession(model, OrtSession.SessionOptions().apply { setIntraOpNumThreads(threads) })
+    private val input = session.inputNames.first()
+    private val output = session.outputNames.first()
+
+    /** @return the box around the one thing that stands out of an 8-bit RGB picture, or null when nothing clearly does */
+    fun find(rgb: Mat): Box? {
+        val small = Mat()
+        Imgproc.resize(rgb, small, Size(SIDE.toDouble(), SIDE.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+        check(small.type() == CvType.CV_8UC3)
+        val bytes = ByteArray(SIDE * SIDE * 3)
+        small.get(0, 0, bytes)
+        small.release()
+        val brightest = bytes.maxOf { it.toInt() and 0xff }.coerceAtLeast(1).toFloat()
+        val data = FloatArray(bytes.size)
+        for (c in 0..2) for (i in 0 until SIDE * SIDE) data[c * SIDE * SIDE + i] = ((bytes[i * 3 + c].toInt() and 0xff) / brightest - MEAN[c]) / SPREAD[c]
+        val seen = OnnxTensor.createTensor(env, FloatBuffer.wrap(data), longArrayOf(1, 3, SIDE.toLong(), SIDE.toLong())).use { tensor ->
+            session.run(mapOf(input to tensor), setOf(output)).use { result ->
+                (result[0] as OnnxTensor).floatBuffer.let { b -> FloatArray(b.remaining()).also { b.get(it) } }
+            }
+        }
+        return if (seen.max() < SURE) null else outline(seen)
+    }
+
+    private fun outline(seen: FloatArray): Box? {
+        val mask = Mat(SIDE, SIDE, CvType.CV_8U)
+        mask.put(0, 0, ByteArray(seen.size) { if (seen[it] > .5f) 1 else 0 })
+        val labels = Mat()
+        val stats = Mat()
+        val centres = Mat()
+        val count = Imgproc.connectedComponentsWithStats(mask, labels, stats, centres)
+        // Left, top, width, height and area of each piece; the first is the background.
+        val pieces = (1 until count).map { n -> IntArray(5).also { stats.get(n, 0, it) } }
+        listOf(mask, labels, stats, centres).forEach { it.release() }
+        val largest = pieces.maxOfOrNull { it[4] } ?: return null
+        val kept = pieces.filter { it[4] > largest / 4 }
+        val area = kept.sumOf { it[4] } / (SIDE * SIDE).toFloat()
+        val box = Box(
+            kept.minOf { it[0] } / SIDE.toFloat(), kept.minOf { it[1] } / SIDE.toFloat(),
+            kept.maxOf { it[0] + it[2] } / SIDE.toFloat(), kept.maxOf { it[1] + it[3] } / SIDE.toFloat(),
+        )
+        // Pieces all over the picture, or a stripe from side to side, are the view and not a thing in it.
+        val scattered = area / box.area < .28f || kept.size > 3
+        val across = box.left < .02f && box.right > .98f
+        return box.takeIf { area in .006f..0.6f && !scattered && !across }
+    }
+
+    override fun close() = session.close()
+
+    private companion object {
+        const val SIDE = 320
+        const val SURE = .95f
+        val MEAN = floatArrayOf(.485f, .456f, .406f)
+        val SPREAD = floatArrayOf(.229f, .224f, .225f)
+    }
+}
+
+/**
+ * What a picture without a subject is made of.
+ *
+ * @param horizon where sky or a wall meets the ground, from the top of the picture, or null when there is no clear line
+ * @param detail how much there is to see in each cell of a square grid, row by row; all together 1
+ */
+class Lay(val horizon: Float?, private val detail: FloatArray? = null) {
+    /** How much of what there is to see lies in a part of the picture, compared with its size. */
+    fun fullness(part: Box): Float {
+        detail ?: return 1f
+        var sum = 0f
+        for (y in 0 until CELLS) for (x in 0 until CELLS) if (part.contains((x + .5f) / CELLS, (y + .5f) / CELLS)) sum += detail[y * CELLS + x]
+        return sum / part.area
+    }
+
+    companion object {
+        fun of(rgb: Mat): Lay {
+            val small = Mat()
+            Imgproc.resize(rgb, small, Size(SIDE.toDouble(), SIDE.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+            Imgproc.cvtColor(small, small, Imgproc.COLOR_RGB2Lab)
+            val lab = ByteArray(SIDE * SIDE * 3)
+            small.get(0, 0, lab)
+            small.release()
+            fun at(x: Int, y: Int, c: Int) = lab[(y * SIDE + x) * 3 + c].toInt() and 0xff
+
+            // How much the colour changes from above to below, in the weaker part of the columns: a line has to go right across.
+            val change = FloatArray(SIDE)
+            for (y in BAND until SIDE - BAND) {
+                val columns = FloatArray(SIDE) { x ->
+                    (0..2).sumOf { c -> abs((1..BAND).sumOf { at(x, y - it, c) - at(x, y + it - 1, c) }) }.toFloat() / BAND
+                }
+                columns.sort()
+                change[y] = columns[SIDE / 4]
+            }
+            val best = change.indices.maxBy { change[it] }
+
+            val detail = FloatArray(CELLS * CELLS) { .5f }
+            for (y in 0 until SIDE - 1) for (x in 0 until SIDE - 1) {
+                detail[y * CELLS / SIDE * CELLS + x * CELLS / SIDE] += (abs(at(x, y, 0) - at(x + 1, y, 0)) + abs(at(x, y, 0) - at(x, y + 1, 0))).toFloat()
+            }
+            val all = detail.sum()
+            for (i in detail.indices) detail[i] /= all
+            return Lay((best / SIDE.toFloat()).takeIf { change[best] >= CLEAR && best in SIDE / 8..SIDE * 7 / 8 }, detail)
+        }
+
+        private const val SIDE = 64
+        private const val BAND = 4
+        private const val CLEAR = 22f
+        private const val CELLS = 16
+    }
+}
+
+/** A framing worth showing, and the one idea behind it. */
+data class Shot(val box: Box, val why: Better, val gain: Float)
+
+/**
+ * Thinks of ways to take the photo as a photographer would: the subject in the middle, on a third, or filling the
+ * picture; for a view the horizon low or high. Each idea is worked out for the scene in several versions, the network
+ * judges those, and only the best version of each idea is offered, so that the choices really differ.
+ */
+class Scout(found: List<Detection>, standout: Box?, private val lay: Lay) {
+    private val things: List<Detection>
+    private val main: Detection?
+    /** Everything the photo is about. */
+    internal val subject: Box?
+
+    init {
+        val seen = CompositionCoach.pickSubject(found)
+        val hidden = standout?.let { Detection(it, SOMETHING, 1f) }
+        // People matter even when something else is more striking. Of other things the more striking one is meant.
+        main = when {
+            seen == null -> hidden
+            hidden == null || seen.isPerson -> seen
+            hidden.box.area > seen.box.area * 3 || shared(seen.box, hidden.box) < .5f -> if (seen.score > .6f && seen.box.area > hidden.box.area) seen else hidden
+            else -> seen.copy(box = union(seen.box, hidden.box))
+        }
+        val group = found.filter { main != null && it !== seen && !it.isBackdrop && it.box.area > main.box.area * .3f }
+        things = listOfNotNull(main) + group
+        subject = main?.let { m -> group.filter { it.isPerson && m.isPerson }.fold(m.box) { all, one -> union(all, one.box) } }
+    }
+
+    /** The picture as it is, followed by everything the network should judge. */
+    val parts: List<Box>
+    private val ideas: List<Better?>
+
+    init {
+        val all = ArrayList<Pair<Better?, Box>>()
+        all += null to Framer.WHOLE
+        if (subject != null) aroundSubject(subject, all) else ofView(all)
+        ideas = all.map { it.first }
+        parts = all.map { it.second }
+    }
+
+    private fun aroundSubject(s: Box, all: MutableList<Pair<Better?, Box>>) {
+        val before = max(s.width, s.height)
+        val single = things.count { it.isPerson } == 1 && main!!.isPerson
+        for (size in SIZES) {
+            val wide = s.width / size
+            val high = s.height / size
+            val extent = max(wide, high)
+            for (x in ACROSS) for (y in UPRIGHT) {
+                val box = place(s.centerX - x * size, s.centerY - y * size, size) ?: continue
+                if (!roomy(s, box)) continue
+                val aside = abs(x - .5f) > .1f
+                if (x == .5f && extent < .72f && abs(s.centerX - .5f) > .06f) all += Better.CENTRED to box
+                if (aside && wide < .5f && extent < .75f && abs(s.centerX - x) > .05f) all += Better.THIRD to box
+                if (extent >= min(.68f, before / .62f) && (x == .5f || wide < .5f)) all += Better.CLOSER to box
+            }
+            // Of somebody near, only the upper half: from the hips or the chest.
+            if (single && s.height > .45f) for (part in listOf(.45f, .58f)) for (x in ACROSS) {
+                val bottom = s.top + s.height * part
+                val box = place(s.centerX - x * size, bottom - size, size) ?: continue
+                val head = (s.top - box.top) / size
+                if (head in .06f..0.2f && s.left >= box.left && s.right <= box.right) all += Better.CLOSER to box
+            }
+        }
+    }
+
+    private fun ofView(all: MutableList<Pair<Better?, Box>>) {
+        val horizon = lay.horizon
+        for (size in SIZES.filter { it >= .7f }) for (i in 0..4) {
+            val left = (1 - size) * i / 4
+            if (horizon != null) for ((goal, why) in listOf(1 / 3f to Better.LESS_SKY, 2 / 3f to Better.LESS_GROUND)) {
+                if (abs(horizon - goal) > .07f) place(left, horizon - goal * size, size)?.let { all += why to it }
+            } else for (j in 0..4) {
+                // Not into the empty sky.
+                val box = Box(left, (1 - size) * j / 4, left + size, (1 - size) * j / 4 + size)
+                if (lay.fullness(box) > 1f) all += Better.SIMPLER to box
+            }
+        }
+    }
+
+    /** A part that lies in the picture. A little too far is put right. */
+    private fun place(left: Float, top: Float, size: Float): Box? {
+        if (left < -SLACK || top < -SLACK || left + size > 1 + SLACK || top + size > 1 + SLACK) return null
+        val x = left.coerceIn(0f, 1 - size)
+        val y = top.coerceIn(0f, 1 - size)
+        return Box(x, y, x + size, y + size)
+    }
+
+    /** Whether all of the subject is inside with some air around it. Where the picture already cuts it, no more is lost. */
+    private fun roomy(s: Box, part: Box): Boolean {
+        val air = part.width * AIR
+        fun side(inside: Float, cut: Boolean, toEdge: Float) = if (cut) toEdge < .005f else inside >= air
+        return side(s.left - part.left, s.left < EDGE, part.left) && side(part.right - s.right, s.right > 1 - EDGE, 1 - part.right) &&
+            side(s.top - part.top, s.top < EDGE, part.top) && side(part.bottom - s.bottom, s.bottom > 1 - EDGE, 1 - part.bottom)
+    }
+
+    /** @param marks the network's mark for each of [parts] */
+    fun choose(marks: FloatArray): List<Shot> {
+        val whole = subject?.let { main!!.copy(box = it) }
+        fun total(i: Int) = marks[i] + Framer.rules(parts[i], whole, things.filter { it !== main } + listOfNotNull(whole)) + (1 - parts[i].width) * Framer.CLOSER_BONUS
+        val now = total(0)
+        val best = parts.indices.drop(1).filter { parts[it].iou(Framer.WHOLE) < .85f }.groupBy { ideas[it] }.mapNotNull { (why, those) ->
+            those.maxByOrNull(::total)?.let { Shot(parts[it], why!!, total(it) - now) }
+        }
+        val least = if (subject == null && lay.horizon == null) .4f else Framer.LEAST_GAIN
+        val kept = ArrayList<Shot>()
+        // Once there is something better, another idea that is no worse than the present picture is worth a look too.
+        for (shot in best.sortedByDescending { it.gain }) {
+            if (shot.gain > (if (kept.isEmpty()) least else 0f) && kept.none { it.box.iou(shot.box) > .72f }) kept += shot
+        }
+        return kept
+    }
+
+    private fun union(a: Box, b: Box) = Box(min(a.left, b.left), min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom))
+    private fun shared(a: Box, b: Box) = max(0f, min(a.right, b.right) - max(a.left, b.left)) * max(0f, min(a.bottom, b.bottom) - max(a.top, b.top)) / a.area
+
+    private companion object {
+        /** Class of a thing the detector has no name for. */
+        const val SOMETHING = -1
+        const val AIR = .05f
+        const val EDGE = .02f
+        const val SLACK = .03f
+        val SIZES = List(12) { .5f + it * .04f }
+        val ACROSS = listOf(1 / 3f, .5f, 2 / 3f)
+        val UPRIGHT = listOf(.36f, .42f, .48f, .54f, .6f)
+    }
+}

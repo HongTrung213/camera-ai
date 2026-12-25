@@ -14,6 +14,7 @@ import com.trunks.cameraai.imaging.ObjectDetector
 import com.trunks.cameraai.imaging.PlaceReader
 import com.trunks.cameraai.imaging.PoseShape
 import com.trunks.cameraai.imaging.Sharpener
+import com.trunks.cameraai.imaging.SubjectFinder
 import com.trunks.cameraai.imaging.TextLine
 import com.trunks.cameraai.imaging.TextReader
 import java.io.File
@@ -46,6 +47,12 @@ class Engine(private val context: Context) {
         val c = composer ?: Composer(asset("frame_body.onnx"), asset("frame_head.onnx")).also { composer = it }
         return c.rate(rgb, parts)
     }
+
+    private var subjects: SubjectFinder? = null
+
+    /** What stands out in a picture; see [SubjectFinder.find]. */
+    @Synchronized
+    fun standout(rgb: Mat): Box? = (subjects ?: SubjectFinder(asset("subject.onnx")).also { subjects = it }).find(rgb)
 
     private var bodies: BodyReader? = null
 

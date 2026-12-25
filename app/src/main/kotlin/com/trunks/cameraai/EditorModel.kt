@@ -128,7 +128,7 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
     private fun imagine(photo: Mat): List<Version> {
         val things = found.ifEmpty { app.engine.detect(photo) }
         val advice = ColorGuide.advise(photo, things)
-        val framings = Framer.choose(app.engine.rate(photo, Framer.PARTS), things, 2, cut = true)
+        val framings = Framer.choose(app.engine.rate(photo, Framer.PARTS), things, 2)
         val cuts = framings.best.map { it.box }.filter { it.area < .92f }
         fun version(name: Int, crop: Box?, coloured: Boolean): Version {
             val params = if (coloured) advice.first else ColorParams()

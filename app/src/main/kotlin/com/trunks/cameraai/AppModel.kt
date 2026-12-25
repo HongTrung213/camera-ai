@@ -383,7 +383,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             fun y(v: Float) = ((v - (1 - h) / 2) / h).coerceIn(0f, 1f)
             thing.copy(box = Box(x(thing.box.left), y(thing.box.top), x(thing.box.right), y(thing.box.bottom))).takeIf { it.box.width > 0 && it.box.height > 0 }
         }
-        val framings = Framer.choose(engine.rate(shown, Framer.PARTS), inside, 1, cut = true)
+        val framings = Framer.choose(engine.rate(shown, Framer.PARTS), inside, 1)
         shown.release()
         val box = framings.best.firstOrNull()?.box?.takeIf { framings.gain > Framer.LEAST_GAIN } ?: return null
         return Box((1 - w) / 2 + box.left * w, (1 - h) / 2 + box.top * h, (1 - w) / 2 + box.right * w, (1 - h) / 2 + box.bottom * h)

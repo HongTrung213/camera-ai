@@ -20,6 +20,9 @@ class DirectorTest {
 
         private val scene by lazy { ImagingTest.sample("coffee") }
 
+        /** Something small, right of the middle. */
+        private val CUP = Box(.5f, .44f, .72f, .7f)
+
         private fun composer() = System.getProperty("models").let { Composer(File(it, "frame_body.onnx").readBytes(), File(it, "frame_head.onnx").readBytes()) }
     }
 
@@ -36,8 +39,8 @@ class DirectorTest {
     private fun fond(of: Box): (Mat, List<Box>) -> FloatArray = { _, parts -> FloatArray(parts.size) { 3f + if (parts[it].iou(of) > .8f) parts[it].iou(of) else 0f } }
 
     @Test fun `leads to the picked framing and stays there`() {
-        val wanted = Framer.PARTS.first { it.width > .75f && it.width < .77f && it.left > .2f && it.top > .2f }
-        val director = Director(fond(wanted))
+        val wanted = Box(.18f, .18f, .92f, .92f)
+        val director = Director({ CUP }, fond(wanted))
         var x = .42; var y = .3; var width = .6; var now = 0L
         val said = ArrayList<Hint>()
         var last = director.next(view(x, y, width), emptyList(), .1f, now)
@@ -83,18 +86,16 @@ class DirectorTest {
     }
 
     @Test fun `another framing can be chosen`() {
-        val a = Framer.PARTS.first { it.width < .7f }
-        val b = Framer.PARTS.last()
-        val director = Director { m, parts -> val x = fond(a)(m, parts); val y = fond(b)(m, parts); FloatArray(parts.size) { maxOf(x[it], y[it] - .1f) } }
+        val director = Director({ CUP }) { _, parts -> FloatArray(parts.size) { 3f } }
         director.next(view(.4, .3, .6), emptyList(), 0f, 0)
         val first = director.next(view(.4, .3, .6), emptyList(), 0f, 500)
         assertEquals(Stage.CHOOSING, first.stage)
-        assertTrue("${first.options}", first.options.size in 2..3 && first.reasons.size == first.options.size)
-        val at = first.options.indexOfFirst { it.centerX > .55f }
+        assertTrue("${first.options}", first.options.size >= 2 && first.reasons.size == first.options.size)
+        val at = first.reasons.indexOf(Better.THIRD)
         director.pick(at, 550)
         val second = director.next(view(.4, .3, .6), emptyList(), 0f, 600)
         assertEquals(at, second.chosen)
-        assertTrue(second.target!!.centerX > .55f)
+        assertEquals(first.options[at].centerX, second.target!!.centerX, .01f)
         director.leave(650)
         assertNull(director.next(view(.4, .3, .6), emptyList(), 0f, 700).target)
     }
@@ -109,15 +110,6 @@ class DirectorTest {
         assertTrue(told.options.isEmpty())
     }
 
-    @Test fun `every framing has a reason`() {
-        val aside = Detection(Box(.6f, .3f, .8f, .6f), 41, .9f)
-        assertEquals(Better.CENTRED, Framer.reason(Box(.4f, .15f, 1f, .75f), listOf(aside)))
-        assertEquals(Better.CLOSER, Framer.reason(Box(.2f, .2f, .8f, .8f), listOf(Detection(Box(.4f, .4f, .6f, .6f), 41, .9f))))
-        assertEquals(Better.LESS_SKY, Framer.reason(Box(.1f, .3f, .8f, 1f), emptyList()))
-        assertEquals(Better.LESS_GROUND, Framer.reason(Box(.1f, 0f, .8f, .7f), emptyList()))
-        assertEquals(Better.SIMPLER, Framer.reason(Box(.2f, .2f, .8f, .8f), emptyList()))
-    }
-
     @Test fun `subject cut by the edge comes into the picture first`() {
         fun thing(l: Float, t: Float, r: Float, b: Float, id: Int = 0) = Detection(Box(l, t, r, b), id, .9f)
         assertTrue(Framer.makeWhole(listOf(thing(.3f, 0f, .7f, .9f)))!!.centerY < .5f)
@@ -125,13 +117,15 @@ class DirectorTest {
         assertTrue(Framer.makeWhole(listOf(thing(.4f, .6f, .6f, 1f)))!!.centerY > .5f)
         assertTrue(Framer.makeWhole(listOf(thing(0f, .2f, 1f, .8f, 41)))!!.width > 1f)
         assertNull("a portrait may end at the bottom", Framer.makeWhole(listOf(thing(.3f, .1f, .7f, 1f))))
+        assertNull("a close portrait is cut on every side", Framer.makeWhole(listOf(thing(0f, .05f, 1f, 1f))))
+        assertNull("nor does a shoulder at the edge matter", Framer.makeWhole(listOf(thing(.25f, .4f, 1f, 1f))))
         assertNull(Framer.makeWhole(emptyList()))
         assertNull("not at the cost of the other one", Framer.makeWhole(listOf(thing(0f, .2f, .3f, .9f), thing(.65f, .2f, .98f, .9f))))
     }
 
     @Test fun `no part that cuts a person at the feet or the head is chosen`() {
         val person = Detection(Box(.35f, .1f, .6f, .93f), 0, .9f)
-        val best = Framer.choose(FloatArray(Framer.PARTS.size) { 3f }, listOf(person)).best
+        val best = Framer.choose(FloatArray(Framer.PARTS.size) { 3f }, listOf(person), 3).best
         val all = Framer.PARTS.associateWith { Framer.rules(it, person, listOf(person)) }
         assertTrue(all.filter { it.key.bottom > .8f && it.key.bottom < .9f }.values.max() < all.getValue(Framer.WHOLE))
         assertTrue(best.all { it.box.top <= .1f })

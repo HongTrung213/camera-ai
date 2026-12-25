@@ -16,7 +16,7 @@ Không có gì tự xảy ra: người dùng chọn một gợi ý, app chỉ d�
 - `Ideas.kt` giữ danh sách dáng (nơi hợp, độ cao máy, tiêu cự). `Surveyor` tính độ cao máy và khoảng cách từ các khớp người (`Body.kt`, RTMPose) cùng độ nghiêng của máy. `IdeaCoach` nhắc từng bước.
 - `Proposer.kt` quyết định lúc nào hiện dáng nào: theo số người, nơi chụp, đang ngồi hay đứng; giữ nguyên lựa chọn của người dùng. Dáng và góc có công tắc riêng (`aiPoses`, `aiAngles`).
 - Viền dáng (`poses.txt`) và hình mẫu không lộ mặt (`poses/*.webp`) do `tools/trace_poses.py` tạo từ ảnh người thật trong bộ PD12M (phạm vi công cộng/CC0). Mã ảnh gốc của từng dáng nằm trong bảng `POSES`. Lời hướng dẫn dựa theo bài dạy tạo dáng của Canon, PetaPixel và SLR Lounge.
-- Gợi ý góc: `Composer.kt` chấm bố cục bằng mạng GAIC, `Framer` thêm luật về chủ thể và đưa ra tối đa ba khung, `Director.kt` dẫn tới khung người dùng chạm (một chấm, một vòng tròn). Không có khung nào hơn thì im lặng. Các trọng số được chỉnh theo 523 ảnh của CaptureGuide-Bench; bộ ảnh đó chỉ dùng để đo, không nằm trong ứng dụng. Màn hình chỉnh ảnh dùng cùng cách này.
+- Gợi ý góc: `Scout.kt` tìm chủ thể (YOLOX, thêm U2-Net cho hoa, cây, đồ vật không có tên) rồi dựng các khung theo từng ý chụp: vào giữa, lệch 1/3, lấy lớn chủ thể; cảnh không có chủ thể thì đặt đường chân trời ở 1/3. Mạng GAIC (`Composer.kt`) chấm các khung đó, mỗi ý chỉ giữ khung tốt nhất. `Director.kt` dẫn tới khung người dùng chạm (một chấm, một vòng tròn). Không có khung nào hơn thì im lặng. Bộ ảnh CaptureGuide-Bench chỉ dùng để đo, không nằm trong ứng dụng. Phần cắt ảnh sau khi chụp và màn hình chỉnh ảnh dùng `Framer`.
 
 ## Kỹ năng chụp
 
@@ -39,6 +39,7 @@ Cần JDK 21 và Android SDK 37.1.
 | `poses.txt`, `poses/*.webp` | Viền và hình mẫu tạo dáng | Spawning/PD12M trên Hugging Face; tách người bằng BiRefNet_lite (MIT) và humanparsing-onnx (Apache 2.0) | Ảnh phạm vi công cộng/CC0 |
 | `body.onnx` | Tìm khớp người (RTMPose-t) | open-mmlab/mmpose, bản ONNX ở pocketpose/onnx-models | Apache 2.0 |
 | `place.onnx` | Nhận ra nơi chụp (TinyCLIP ViT-8M/16, phần ảnh, int8) | wkcn/TinyCLIP, bản ONNX ở onnx-community | MIT |
+| `subject.onnx` | Tìm thứ nổi bật trong ảnh (U2-Net bản nhỏ, u2netp) | xuebinqin/U-2-Net, bản ONNX ở danielgatis/rembg | Apache 2.0 |
 | `frame_body.onnx`, `frame_head.onnx` | Chấm bố cục (GAIC của Zeng và cộng sự, CVPR 2019; đã đổi sang ONNX) | lih627/Grid-Anchor-based-Image-Cropping-Pytorch | MIT |
 | `deblur.onnx` | Làm nét (NAFNet) | opencv/deblurring_nafnet | MIT |
 | `tessdata/vie.traineddata` | Đọc chữ (Tesseract) | tesseract-ocr/tessdata_fast | Apache 2.0 |

@@ -103,7 +103,7 @@ class FrameAnalyzer(
     private val skill = Steady<SkillId?>(null, 5)
     private val angle = Steady(0, 4)
     private val plan = Steady(ShotPlan.ONE, 5)
-    private val director = Director(engine::rate)
+    private val director = Director(engine::standout, engine::rate)
     private val eyes = SteadyEyes()
     private val tip = Steady<Hint?>(null, 6)
     private val say = HintStabilizer(Hint.SEARCHING, 3)
