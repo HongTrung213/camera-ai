@@ -204,6 +204,13 @@ class ScreensTest {
         rule.onNodeWithText("Đưa chấm cam vào vòng tròn").assertIsDisplayed()
     }
 
+    @Test fun ai_pose_steps_aside_for_the_angle() {
+        val box = Box(.3f, .22f, .98f, .9f)
+        show("ai_both") { CameraContent(ai(Place.STREET).copy(idea = coach("walk"), people = 1, coaching = Coaching(emptyMap(), Say.LOWER, 0f, Standpoint(.93f, 1.8f), .4f), hint = Hint.PAN_RIGHT, direction = way(box), frames = frames("astronaut")), CameraActions(), startTab = AiTab.ANGLES) { Scene("astronaut") } }
+        rule.onNodeWithText("Đưa chấm cam vào vòng tròn").assertIsDisplayed()
+        rule.onNodeWithText("Dáng khác").assertDoesNotExist()
+    }
+
     @Test fun ai_framing_is_reached() {
         show("ai_reached") { CameraContent(ai(Place.CAFE).copy(hint = Hint.GOOD, tilt = 0f, direction = Direction(Stage.READY, Hint.GOOD, arrived = true)), CameraActions(), startTab = AiTab.ANGLES) { Scene("coffee") } }
         rule.onNodeWithText("Đúng khung rồi, bấm chụp").assertIsDisplayed()

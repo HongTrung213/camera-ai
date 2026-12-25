@@ -60,6 +60,13 @@ class ScoutTest {
         assertTrue("a good one stays as it is", Scout(emptyList(), null, Lay(1 / 3f)).parts.none { abs((1 / 3f - it.top) / it.height - 1 / 3f) < .02f && it.width < 1 })
     }
 
+    @Test fun `turns the camera towards something at the side`() {
+        val shots = Scout(emptyList(), Box(.7f, .4f, .98f, .7f), Lay(null)).choose(FloatArray(400) { if (it == 0) 5f else 2f })
+        assertEquals(listOf(Better.THIRD, Better.CENTRED), shots.map { it.why })
+        assertTrue(shots.all { it.box.right > 1f && it.box.width in .99f..1.01f })
+        assertTrue("in the middle is fine", Scout(emptyList(), Box(.35f, .35f, .65f, .65f), Lay(null)).choose(FloatArray(400) { if (it == 0) 5f else 2f }).isEmpty())
+    }
+
     @Test fun `people come before what is more striking`() {
         val balloon = Box(.1f, .1f, .5f, .5f)
         assertEquals(.6f, Scout(listOf(person(.6f, .3f, .8f, .9f)), balloon, Lay(null)).subject!!.left, 0f)

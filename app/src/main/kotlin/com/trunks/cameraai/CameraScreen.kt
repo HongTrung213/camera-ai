@@ -375,7 +375,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             coach = { settingsNow.coach },
             canZoom = { !front && lensNow.let { it != null && mmNow < it.maxMm * .95f } },
             // While a pose is copied, framings are only looked for when their tab is open.
-            framing = { settingsNow.aiAngles && model.mode.value == CameraMode.AI && (ideaNow == null || tabNow == AiTab.ANGLES) },
+            framing = { settingsNow.aiAngles && (model.mode.value != CameraMode.AI || ideaNow == null || tabNow == AiTab.ANGLES) },
             chosen = { ideaNow?.takeIf { model.mode.value == CameraMode.AI } },
             mm = { mmNow },
             onAdvice = { sight ->
@@ -475,8 +475,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             idea = { next -> proposer.pick(next?.let { Proposal(it, order.takeIf { o -> it in o } ?: Ideas.suggest(saidPlace ?: live.place, live.people, front)) }); showProposal() },
             nextPose = { proposer.another(); showProposal() },
             flipPose = { idea = idea?.let { IdeaCoach(it.idea, it.shape, !it.flipped) } },
-            // The outline of a pose steps aside for the way to a framing.
-            frame = { next -> if (next != null && idea != null) { proposer.pick(null); showProposal() }; looking?.pick(next ?: -1) },
+            frame = { next -> looking?.pick(next ?: -1) },
             tab = { tab = it },
             place = { saidPlace = it },
             reach = { live.direction?.let { scope.launch { reach(it.zoom) } } },

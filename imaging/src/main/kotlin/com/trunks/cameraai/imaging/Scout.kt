@@ -227,13 +227,36 @@ class Scout(found: List<Detection>, standout: Box?, private val lay: Lay) {
         val best = parts.indices.drop(1).filter { parts[it].iou(Framer.WHOLE) < .85f }.groupBy { ideas[it] }.mapNotNull { (why, those) ->
             those.maxByOrNull(::total)?.let { Shot(parts[it], why!!, total(it) - now) }
         }
-        val least = if (subject == null && lay.horizon == null) .4f else Framer.LEAST_GAIN
+        val least = if (subject != null) -.1f else if (lay.horizon != null) 0f else .25f
         val kept = ArrayList<Shot>()
-        // Once there is something better, another idea that is no worse than the present picture is worth a look too.
-        for (shot in best.sortedByDescending { it.gain }) {
-            if (shot.gain > (if (kept.isEmpty()) least else 0f) && kept.none { it.box.iou(shot.box) > .72f }) kept += shot
+        for (shot in best.sortedByDescending { it.gain }) if (shot.gain > least && kept.none { it.box.iou(shot.box) > .72f }) kept += shot
+        return kept.ifEmpty { turned() }
+    }
+
+    /**
+     * Ways to turn the camera when the subject stands so far aside or so low that no part of the picture would do. What
+     * will come into the picture is not known, so the network has no say in this.
+     */
+    private fun turned(): List<Shot> {
+        val s = subject ?: return emptyList()
+        if (s.width > .8f || s.height > .85f) return emptyList()
+        val dy = when {
+            // Cut above or below is often meant.
+            s.top < EDGE || s.bottom > 1 - EDGE -> 0f
+            s.centerY < .3f -> s.centerY - .4f
+            s.centerY > .7f -> s.centerY - .6f
+            else -> 0f
         }
-        return kept
+        val thirds = if (s.width < .45f) listOf(1 / 3f, 2 / 3f) else emptyList()
+        // On a third already.
+        if (dy == 0f && (thirds + .5f).any { abs(s.centerX - it) < .07f }) return emptyList()
+        val aside = thirds.minByOrNull { abs(s.centerX - it) }?.let { Better.THIRD to it }
+        val others = things.filter { it !== main }
+        return listOfNotNull(aside, Better.CENTRED to .5f).mapNotNull { (why, x) ->
+            val dx = s.centerX - x
+            val box = Box(dx, dy, 1 + dx, 1 + dy)
+            Shot(box, why, 0f).takeIf { max(abs(dx), abs(dy)) in .09f..0.36f && others.none { o -> shared(o.box, box) < .75f } }
+        }
     }
 
     private fun union(a: Box, b: Box) = Box(min(a.left, b.left), min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom))

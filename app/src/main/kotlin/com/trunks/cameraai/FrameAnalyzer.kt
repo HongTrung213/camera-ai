@@ -40,10 +40,12 @@ import com.trunks.cameraai.imaging.View
 import com.trunks.cameraai.imaging.cropTo
 import com.trunks.cameraai.imaging.meanLuma
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import org.opencv.android.Utils
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 
@@ -203,10 +205,17 @@ class FrameAnalyzer(
     fun pick(option: Int) { asked = option }
 
     private fun picture(scene: Mat, box: Box): Bitmap {
-        val part = scene.submat(box.toRect(scene.cols(), scene.rows()))
+        // What lies outside the present picture is not known yet and stays dark.
+        val whole = Mat()
+        val x = maxOf(0f, -box.left, box.right - 1)
+        val y = maxOf(0f, -box.top, box.bottom - 1)
+        val across = (x * scene.cols()).roundToInt()
+        val upright = (y * scene.rows()).roundToInt()
+        Core.copyMakeBorder(scene, whole, upright, upright, across, across, Core.BORDER_CONSTANT, Scalar(38.0, 38.0, 42.0))
+        val part = whole.submat(Box((box.left + x) / (1 + 2 * x), (box.top + y) / (1 + 2 * y), (box.right + x) / (1 + 2 * x), (box.bottom + y) / (1 + 2 * y)).toRect(whole.cols(), whole.rows()))
         val small = Mat()
         Imgproc.resize(part, small, Size(THUMB * part.cols() / part.rows(), THUMB), 0.0, 0.0, Imgproc.INTER_AREA)
-        return small.toBitmap().also { part.release(); small.release() }
+        return small.toBitmap().also { part.release(); small.release(); whole.release() }
     }
 
     @Volatile private var asked: Int? = null

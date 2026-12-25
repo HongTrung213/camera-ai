@@ -38,7 +38,7 @@ class DirectorTest {
     /** Likes one part best. */
     private fun fond(of: Box): (Mat, List<Box>) -> FloatArray = { _, parts -> FloatArray(parts.size) { 3f + if (parts[it].iou(of) > .8f) parts[it].iou(of) else 0f } }
 
-    @Test fun `leads to the picked framing and stays there`() {
+    @Test fun `leads to the best framing by itself and stays there`() {
         val wanted = Box(.18f, .18f, .92f, .92f)
         val director = Director({ CUP }, fond(wanted))
         var x = .42; var y = .3; var width = .6; var now = 0L
@@ -47,11 +47,6 @@ class DirectorTest {
         assertEquals(Stage.LOOKING, last.stage)
         repeat(90) {
             now += 70
-            if (last.stage == Stage.CHOOSING) {
-                // Nothing on the picture before the user has picked one.
-                assertNull(last.target)
-                director.pick(0, now)
-            }
             last = director.next(view(x, y, width), emptyList(), .1f, now)
             if (said.lastOrNull() != last.hint) said += last.hint
             last.target?.let {
@@ -89,15 +84,23 @@ class DirectorTest {
         val director = Director({ CUP }) { _, parts -> FloatArray(parts.size) { 3f } }
         director.next(view(.4, .3, .6), emptyList(), 0f, 0)
         val first = director.next(view(.4, .3, .6), emptyList(), 0f, 500)
-        assertEquals(Stage.CHOOSING, first.stage)
+        assertEquals(Stage.GUIDING, first.stage)
+        assertEquals(0, first.chosen)
         assertTrue("${first.options}", first.options.size >= 2 && first.reasons.size == first.options.size)
-        val at = first.reasons.indexOf(Better.THIRD)
+        val at = first.options.lastIndex
         director.pick(at, 550)
         val second = director.next(view(.4, .3, .6), emptyList(), 0f, 600)
         assertEquals(at, second.chosen)
         assertEquals(first.options[at].centerX, second.target!!.centerX, .01f)
         director.leave(650)
-        assertNull(director.next(view(.4, .3, .6), emptyList(), 0f, 700).target)
+        // Whoever does not want to be led is left alone as long as the scene is the same.
+        for (t in 700L..9000L step 300) {
+            val left = director.next(view(.4, .3, .6), emptyList(), 0f, t)
+            assertNull(left.target)
+            assertEquals(first.options.size, left.options.size)
+        }
+        director.pick(0, 9100)
+        assertNotNull(director.next(view(.4, .3, .6), emptyList(), 0f, 9200).target)
     }
 
     @Test fun `says which way to turn when the subject is cut`() {
@@ -105,7 +108,7 @@ class DirectorTest {
         val cup = listOf(Detection(Box(.7f, .3f, 1f, .7f), 41, .9f))
         director.next(view(.3, .3, .5), cup, 0f, 0)
         val told = director.next(view(.3, .3, .5), cup, 0f, 500)
-        assertEquals(Stage.CHOOSING, told.stage)
+        assertEquals(Stage.GUIDING, told.stage)
         assertEquals(Hint.PAN_RIGHT, told.hint)
         assertTrue(told.options.isEmpty())
     }

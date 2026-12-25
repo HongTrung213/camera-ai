@@ -172,7 +172,7 @@ fun AiPanel(ui: CameraUi, actions: CameraActions, tab: AiTab, onTab: (AiTab) -> 
                     }
                 }
             }
-            AiTab.ANGLES -> if (!s.aiAngles) Note(R.string.angles_off) else if (ui.frames.isEmpty()) Note(if (ui.direction?.arrived == true) R.string.angles_done else if (ui.direction?.stage == Stage.READY) R.string.angles_none else R.string.angles_wait) else {
+            AiTab.ANGLES -> if (!s.aiAngles) Note(R.string.angles_off) else if (ui.frames.isEmpty()) Note(if (ui.direction?.target != null) R.string.follow_dot else if (ui.direction?.arrived == true) R.string.angles_done else if (ui.direction?.stage == Stage.READY) R.string.angles_none else R.string.angles_wait) else {
                 val chosen = ui.direction?.chosen ?: -1
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.spacedBy(7.dp)) {
                     // All of them side by side, so that they can be compared at a glance.

@@ -115,7 +115,7 @@ class SceneTracker {
 enum class Stage {
     /** Waiting for the camera to be held still, or looking for a framing. */
     LOOKING,
-    /** There are better framings to choose from, or without any the main subject is cut off. */
+    /** There are better framings to choose from, but the user did not want to be led to one. */
     CHOOSING,
     /** The user is on the way to a framing. */
     GUIDING,
@@ -143,8 +143,8 @@ data class Direction(
 )
 
 /**
- * Finds good framings and leads the user to the chosen one. It looks for them while the camera is held still, and says
- * nothing of its own accord: whether a picture needs another framing is a matter of taste, so the user compares and picks.
+ * Finds good framings while the camera is held still and leads the user to the best one at once. The user can pick another
+ * of them, or none.
  *
  * @param rate marks for parts of a picture, see [Composer.rate]
  * @param standout what stands out in a picture, see [SubjectFinder.find]
@@ -176,8 +176,15 @@ class Director(private val standout: (Mat) -> Box? = { null }, private val rate:
         stageAt = now
     }
 
-    /** Gives up the way to the chosen framing. */
-    fun leave(now: Long) { if (stage == Stage.GUIDING) look(now) }
+    /** Gives up the way to the chosen framing. The others can still be picked. */
+    fun leave(now: Long) {
+        if (stage != Stage.GUIDING) return
+        stage = Stage.CHOOSING
+        stageAt = now
+        hint = Hint.SEARCHING
+        target = null
+        chosen = -1
+    }
 
     fun reset() { options = emptyList(); reasons = emptyList(); look(-1L) }
 
@@ -215,9 +222,10 @@ class Director(private val standout: (Mat) -> Box? = { null }, private val rate:
                 val moved = max(abs(box.centerX - .5f), abs(box.centerY - .5f)) > LEFT_SPOT || box.width !in 1 / 1.22f..1.22f
                 // Now and then something new comes into the picture by itself. But whoever has arrived wants to take the photo.
                 val old = when {
-                    stage == Stage.NOTHING || options.isEmpty() && stage == Stage.CHOOSING -> 1200L
-                    arrived -> Long.MAX_VALUE
-                    else -> 6000L
+                    stage == Stage.NOTHING -> 1200L
+                    // Nor is anybody led again who has just said no.
+                    arrived || stage == Stage.CHOOSING -> Long.MAX_VALUE
+                    else -> 2500L
                 }
                 if (moved || now - stageAt > old) look(if (moved) -1L else now)
             }
@@ -244,7 +252,10 @@ class Director(private val standout: (Mat) -> Box? = { null }, private val rate:
         if (plannedAt >= 0 && now - plannedAt < 350) return
         plannedAt = now
         val whole = Framer.makeWhole(found)
-        if (whole != null) return rest(Stage.CHOOSING, if (whole.width > 1) Hint.MOVE_BACK else towards(whole), frame, now)
+        if (whole != null) {
+            rest(Stage.CHOOSING, Hint.SEARCHING, frame, now)
+            return lead(whole)
+        }
         // A bare wall or a covered lens.
         if (found.isEmpty() && !tracker.start(frame)) return rest(Stage.NOTHING, Hint.NOTHING_HERE, frame, now)
         val scout = Scout(found, standout(frame), Lay.of(frame))
@@ -254,6 +265,13 @@ class Director(private val standout: (Mat) -> Box? = { null }, private val rate:
         options = better.map { it.box }
         reasons = better.map { it.why }
         finds++
+        chosen = 0
+        lead(options[0])
+    }
+
+    private fun lead(to: Box) {
+        stage = Stage.GUIDING
+        target = to
     }
 
     private fun rest(at: Stage, say: Hint, frame: Mat, now: Long) {

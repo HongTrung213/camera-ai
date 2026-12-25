@@ -117,7 +117,7 @@
     <string name="ai_poses">Gợi ý dáng</string>
     <string name="ai_poses_why">Thấy người thì vẽ viền dáng hợp cảnh lên khung ngắm.</string>
     <string name="ai_angles">Gợi ý góc</string>
-    <string name="ai_angles_why">Cho xem trước vài khung khác để bạn chọn, rồi dẫn máy tới đó.</string>
+    <string name="ai_angles_why">Vòng tròn tự hiện để dẫn máy tới khung đẹp hơn, ở cả chế độ Ảnh. Chạm khung nhỏ để đổi khung khác.</string>
     <string name="poses_off">Đang tắt gợi ý dáng. Gạt công tắc cạnh chữ Dáng để bật.</string>
     <string name="angles_off">Đang tắt gợi ý góc. Gạt công tắc cạnh chữ Góc để bật.</string>
     <string name="angles_wait">Giữ yên máy, các khung gợi ý sẽ hiện ở đây</string>

@@ -196,6 +196,8 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
     var fresh by remember(ui.skill?.way) { mutableStateOf(true) }
     LaunchedEffect(ui.skill?.way, ui.idea?.idea) { fresh = true; delay(7000); fresh = false }
     var tab by remember { mutableStateOf(startTab) }
+    // The pose steps aside while the framings are looked at, and is back with its own tab.
+    @Suppress("NAME_SHADOWING") val ui = if (tab == AiTab.ANGLES && ui.mode == CameraMode.AI && ui.direction != null) ui.copy(idea = null) else ui
     // Poses for people, framings for everything else; but whoever is choosing colours goes on doing so.
     val posing = ui.offered && ui.idea != null
     val framed = ui.idea == null && ui.frames.isNotEmpty()
