@@ -3,7 +3,6 @@ package com.trunks.cameraai
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -16,8 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -92,21 +93,20 @@ fun Manual.with(program: Program, a: Abilities, now: Reading): Manual {
 fun ProTopBar(ui: CameraUi, actions: CameraActions, menu: Boolean, onMenu: () -> Unit, onDial: (Dial) -> Unit) {
     val able = ui.abilities.isos.isNotEmpty() && ui.abilities.shutters.isNotEmpty()
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp))) {
+        Row(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
             Program.entries.forEach { p ->
                 val on = p == ui.manual.program
                 Text(
                     p.letter,
-                    Modifier.background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
-                        .selectable(on, able || p == Program.AUTO, Role.RadioButton) { actions.manual(ui.manual.with(p, ui.abilities, ui.reading)); onDial(p.dial) }
-                        .widthIn(min = 42.dp).padding(6.dp, 9.dp),
-                    color = when { on -> MaterialTheme.colorScheme.onPrimary; !able -> MaterialTheme.colorScheme.outline; else -> MaterialTheme.colorScheme.onSurface },
+                    Modifier.height(48.dp).clip(CircleShape).selectable(on, able || p == Program.AUTO, Role.RadioButton) { actions.manual(ui.manual.with(p, ui.abilities, ui.reading)); onDial(p.dial) }
+                        .padding(3.dp).background(if (on) Raised else Color.Transparent, CircleShape).widthIn(min = 38.dp).padding(horizontal = 6.dp).wrapContentHeight(),
+                    color = when { on -> MaterialTheme.colorScheme.primary; !able -> MaterialTheme.colorScheme.outline; else -> MaterialTheme.colorScheme.onSurface },
                     textAlign = TextAlign.Center, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 )
             }
         }
-        Text(stringResource(ui.manual.program.about), Modifier.weight(1f).padding(horizontal = 10.dp), MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2)
-        MenuTile(menu, onClick = onMenu)
+        Text(stringResource(ui.manual.program.about), Modifier.weight(1f).padding(horizontal = 10.dp), MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2)
+        MenuKey(menu, onMenu)
     }
 }
 
@@ -141,12 +141,12 @@ fun DialRow(ui: CameraUi, open: Dial?, onOpen: (Dial) -> Unit) {
                 Dial.LOOK -> stringResource(ui.settings.look.label)
             }
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).selectable(d == open, usable, Role.Tab) { onOpen(d) }.background(if (d == open) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent).padding(vertical = 5.dp),
+                Modifier.weight(1f).clip(MEDIUM).selectable(d == open, usable, Role.Tab) { onOpen(d) }.background(if (d == open) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent).padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(stringResource(d.label), color = if (usable) pick(d == open) else MaterialTheme.colorScheme.outline, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1)
+                Text(stringResource(d.label), color = if (usable) pick(d == open) else MaterialTheme.colorScheme.outline, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
                 Text(
-                    if (usable) value else "–", fontSize = 15.sp, lineHeight = 18.sp, fontWeight = if (byHand) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    if (usable) value else "–", fontSize = 14.sp, lineHeight = 20.sp, fontWeight = if (byHand) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = when { !usable -> MaterialTheme.colorScheme.outline; d == open -> MaterialTheme.colorScheme.primary; byHand -> Color.White; else -> MaterialTheme.colorScheme.onSurfaceVariant },
                 )
             }
@@ -158,14 +158,14 @@ internal fun evLabel(ev: Float) = if (abs(ev) < .05f) "±0" else "%+.1f".format(
 
 /** The looks above the wheel, with pictures. */
 @Composable
-fun LookPanel(ui: CameraUi, actions: CameraActions) = Column(Modifier.fillMaxWidth().background(Shade, RoundedCornerShape(12.dp)).padding(vertical = 6.dp)) {
+fun LookPanel(ui: CameraUi, actions: CameraActions) = Column(Modifier.fillMaxWidth().background(Shade, MEDIUM).padding(vertical = 6.dp)) {
     LookStrip(ui.thumbs, ui.settings.look, ui.suggested) { actions.settings(ui.settings.copy(look = it)) }
     if (ui.settings.look != Look.NONE) StrengthRow(ui.settings.strength, Modifier.padding(horizontal = 14.dp)) { actions.settings(ui.settings.copy(strength = it)) }
 }
 
 /** Common lights above the wheel, for those who do not know their temperature. */
 @Composable
-fun LightPanel(ui: CameraUi, actions: CameraActions) = Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Shade).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
+fun LightPanel(ui: CameraUi, actions: CameraActions) = Row(Modifier.clip(MEDIUM).background(Shade).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
     val m = ui.manual
     ui.abilities.balances.filter { it != WhiteBalance.AUTO }.forEach { b -> Choice(stringResource(b.label), m.kelvin == null && m.balance == b) { actions.manual(m.copy(balance = b, kelvin = null)) } }
 }
@@ -182,14 +182,14 @@ fun CommandWheel(dial: Dial, ui: CameraUi, actions: CameraActions) {
     ) {
         if (values.size < 2) { Text(stringResource(R.string.dial_locked), Modifier.fillMaxWidth().padding(12.dp), MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center); return@Row }
         Box(
-            Modifier.size(52.dp, 46.dp).clip(RoundedCornerShape(10.dp)).background(if (isAuto) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+            Modifier.size(56.dp, 48.dp).clip(MEDIUM).background(if (isAuto) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                 .selectable(isAuto, role = Role.RadioButton, onClick = onAuto), Alignment.Center,
-        ) { Text(auto, color = if (isAuto) MaterialTheme.colorScheme.onPrimary else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+        ) { Text(auto, color = if (isAuto) MaterialTheme.colorScheme.primary else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
         val names = values.map { label(it) }
         Ruler(values.size, at, names::get, major, stringResource(dial.label), Modifier.weight(1f)) { onChange(values[it]) }
         val changed = m != Manual()
         Box(
-            Modifier.size(52.dp, 46.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable(changed, role = Role.Button) { actions.manual(Manual()) }, Alignment.Center,
+            Modifier.size(56.dp, 48.dp).clip(MEDIUM).background(MaterialTheme.colorScheme.surfaceVariant).clickable(changed, role = Role.Button) { actions.manual(Manual()) }, Alignment.Center,
         ) { Text(stringResource(R.string.dial_reset), color = if (changed) Color.White else MaterialTheme.colorScheme.outline, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
     }
     val auto = stringResource(R.string.auto_short)
@@ -249,7 +249,7 @@ fun Ruler(count: Int, at: Int, label: (Int) -> String, major: (Int) -> Boolean, 
         val top = 20.dp.toPx()
         val now = position.roundToInt()
         drawRoundRect(
-            Brush.horizontalGradient(listOf(Color(0xFF0E0F10), Color(0xFF3B3E43), Color(0xFF0E0F10))), Offset(0f, top), Size(size.width, size.height - top), CornerRadius(6.dp.toPx()),
+            Brush.horizontalGradient(listOf(Color.Black, Raised, Color.Black)), Offset(0f, top), Size(size.width, size.height - top), CornerRadius(6.dp.toPx()),
         )
         // Ridges crowd together towards the sides, because the wheel is round.
         val turn = STEP.toPx() / middle
@@ -258,22 +258,21 @@ fun Ruler(count: Int, at: Int, label: (Int) -> String, major: (Int) -> Boolean, 
             val steps = i / 2f - (position * 2 % 1) / 2
             val at = x(steps) ?: continue
             val light = 1 - abs(at - middle) / middle
-            drawLine(Color.Black.copy(alpha = .75f), Offset(at + 1.5f.dp.toPx(), top + 3.dp.toPx()), Offset(at + 1.5f.dp.toPx(), size.height - 3.dp.toPx()), 1.5f.dp.toPx())
             drawLine(Color.White.copy(alpha = .1f + .35f * light), Offset(at, top + 3.dp.toPx()), Offset(at, size.height - 3.dp.toPx()), 1.dp.toPx())
         }
-        val value = measurer.measure(label(now), TextStyle(accent, 14.sp, FontWeight.Bold), maxLines = 1)
-        drawText(value, topLeft = Offset(middle - value.size.width / 2, 0f))
+        val value = measurer.measure(label(now), TextStyle(accent, 14.sp, FontWeight.Bold, fontFamily = Letters), maxLines = 1)
+        drawText(value, topLeft = Offset(middle - value.size.width / 2, -1.dp.toPx()))
         // Neighbours are named where there is room for them.
         fun names(range: IntProgression) {
             var edge = value.size.width / 2 + 12.dp.toPx()
             for (i in range) {
                 if (!major(i)) continue
                 val at = x(i - position) ?: break
-                val text = measurer.measure(label(i), TextStyle(Color.White.copy(alpha = .75f * (1 - abs(at - middle) / middle) + .15f), 11.sp), maxLines = 1)
+                val text = measurer.measure(label(i), TextStyle(Color.White.copy(alpha = .75f * (1 - abs(at - middle) / middle) + .25f), 12.sp, fontFamily = Letters), maxLines = 1)
                 val near = abs(at - middle) - text.size.width / 2
                 if (near < edge) continue
                 if (abs(at - middle) + text.size.width / 2 > middle) break
-                drawText(text, topLeft = Offset(at - text.size.width / 2, 2.dp.toPx()))
+                drawText(text, topLeft = Offset(at - text.size.width / 2, 1.dp.toPx()))
                 edge = abs(at - middle) + text.size.width / 2 + 10.dp.toPx()
             }
         }
@@ -313,7 +312,7 @@ fun ExposureMeter(stops: Float, modifier: Modifier = Modifier) {
             val x = center.x + i * step * 1.5f
             drawLine(Color.White, Offset(x, low), Offset(x, low - (if (i % 3 == 0) 8 else 4).dp.toPx()), 1.dp.toPx())
             if (i % 3 == 0) {
-                val t = measurer.measure(if (i == 0) "0" else "%+d".format(Locale.ROOT, i / 3), TextStyle(Color.White, 9.sp))
+                val t = measurer.measure(if (i == 0) "0" else "%+d".format(Locale.ROOT, i / 3), TextStyle(Color.White, 10.sp, fontFamily = Letters))
                 drawText(t, topLeft = Offset(x - t.size.width / 2, 3.dp.toPx()))
             }
         }

@@ -163,10 +163,10 @@
     <string name="on">Bật</string>
     <string name="off">Tắt</string>
     <string name="meter">Thước đo sáng</string>
-    <string name="program_p">Máy tự đo sáng, bạn bù sáng</string>
-    <string name="program_s">Bạn chọn tốc độ, máy chọn ISO</string>
-    <string name="program_iso">Bạn chọn ISO, máy chọn tốc độ</string>
-    <string name="program_m">Bạn chọn cả hai, xem thước đo sáng</string>
+    <string name="program_p">Máy tự đo sáng</string>
+    <string name="program_s">Máy tự chọn ISO</string>
+    <string name="program_iso">Máy tự chọn tốc độ</string>
+    <string name="program_m">Bạn chỉnh cả hai</string>
     <string name="fn_file">Tệp</string>
     <string name="fn_shape">Tỉ lệ</string>
     <string name="fn_flash">Đèn flash</string>
@@ -198,7 +198,7 @@
     <string name="fn_view">Khung ngắm</string>
     <string name="fn_view_full">Đủ</string>
     <string name="fn_view_clean">Gọn</string>
-    <string name="key_lock">khóa sáng</string>
+    <string name="key_lock">giữ sáng</string>
     <string name="key_af">tự động</string>
     <string name="key_mf">bằng tay</string>
     <string name="auto_short">Auto</string>
@@ -298,4 +298,9 @@
     <string name="ai_did_frame">cắt lại khung</string>
     <string name="follow_dot">Đưa chấm cam vào vòng tròn</string>
     <string name="also_try">Thử thêm: %1$s</string>
+    <string name="fn_view_hide">Ẩn thông số</string>
+    <string name="fn_view_show">Hiện thông số</string>
+    <string name="set_group_view">Khi ngắm</string>
+    <string name="set_group_photo">Trên ảnh đã chụp</string>
+    <string name="ai_group_hints">Gợi ý khi ngắm</string>
 </resources>

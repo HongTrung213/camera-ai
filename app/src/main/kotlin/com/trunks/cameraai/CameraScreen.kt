@@ -1,5 +1,16 @@
 package com.trunks.cameraai
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -30,7 +41,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -123,11 +133,15 @@ fun CameraRoute(model: AppModel) {
 
 @Composable
 fun PermissionScreen(blocked: Boolean, onPick: () -> Unit, onAllow: () -> Unit) {
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp), verticalArrangement = Arrangement.Center) {
-        Text(stringResource(R.string.permission_title), style = MaterialTheme.typography.headlineSmall)
-        Text(stringResource(R.string.permission_body), Modifier.padding(top = 12.dp, bottom = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onAllow) { Text(stringResource(if (blocked) R.string.permission_settings else R.string.permission_allow)) }
-        TextButton(onPick) { Text(stringResource(R.string.open_photo)) }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
+            Box(Modifier.size(88.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), Alignment.Center) { Icon(painterResource(R.drawable.ic_camera), null, Modifier.size(40.dp), MaterialTheme.colorScheme.primary) }
+            Text(stringResource(R.string.permission_title), Modifier.padding(top = 24.dp), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.permission_body), Modifier.padding(top = 12.dp).widthIn(max = 420.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+        // Where the thumb is.
+        MainButton(onAllow, Modifier.fillMaxWidth()) { Text(stringResource(if (blocked) R.string.permission_settings else R.string.permission_allow)) }
+        TextButton(onPick, Modifier.fillMaxWidth().padding(top = 4.dp).height(48.dp)) { Text(stringResource(R.string.open_photo)) }
     }
 }
 

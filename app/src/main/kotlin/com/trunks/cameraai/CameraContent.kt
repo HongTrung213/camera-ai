@@ -1,6 +1,7 @@
 package com.trunks.cameraai
 
 import android.graphics.Bitmap
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -37,7 +38,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
@@ -178,11 +178,9 @@ class CameraActions(
 
 enum class Dial(@param:StringRes val label: Int) { SHUTTER(R.string.dial_shutter), ISO(R.string.dial_iso), EV(R.string.dial_ev), FOCUS(R.string.dial_focus), BALANCE(R.string.dial_balance), LOOK(R.string.dial_look) }
 
-internal val Shade = Color(0xB30B0B0C)
-
 private val TOP = 52.dp
-private val PANEL = 98.dp
-private val DIAL = 150.dp
+private val PANEL = 108.dp
+private val DIAL = 140.dp
 
 @Composable
 fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null, startFn: Boolean = false, startZoom: Boolean = false, startTab: AiTab = AiTab.POSES, preview: @Composable BoxScope.() -> Unit) {
@@ -224,7 +222,7 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
         val tall = if (glass) maxWidth * ratio else minOf(free, maxWidth * 4 / 3)
         val shown = minOf(maxWidth, tall * 3 / 4)
         val y = if (!glass || top + tall <= maxHeight) top else maxHeight - tall
-        Box(Modifier.align(Alignment.TopCenter).offset(y = y).requiredSize(tall * 3 / 4, tall).clip(if (glass) RectangleShape else RoundedCornerShape(4.dp)).background(Color.Black)) {
+        Box(Modifier.align(Alignment.TopCenter).offset(y = y).requiredSize(tall * 3 / 4, tall).clip(if (glass) RectangleShape else RoundedCornerShape(12.dp)).background(Color.Black)) {
             preview()
             ui.peaks?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             if (info || glass) Guides(if (info) ui else CameraUi(settings = ui.settings.copy(grid = false)), ratio)
@@ -232,7 +230,7 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
         }
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.background(if (glass) Shade else Color.Transparent).padding(top = insets.calculateTopPadding())) {
-                if (pro) ProTopBar(ui, actions, menu, { menu = !menu; shapes = false }) { picked = it; menu = false }
+                if (pro) Compact { ProTopBar(ui, actions, menu, { menu = !menu; shapes = false }) { picked = it; menu = false } }
                 else TopTiles(ui, actions, menu, shapes, { shapes = !shapes; menu = false }) { menu = !menu; shapes = false }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
@@ -276,7 +274,7 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                                     }
                                     if (!pro && !ui.mode.isScan && ui.focusSpot == null && abs(ui.quickEv) > .05f) EvReset(ui.quickEv, actions.resetEv)
                                 }
-                                if (!ui.mode.isScan && ui.zoom != null && ui.mm > 0) ZoomBar(ui.zoom, ui.mm, zooming, { zooming = it }, actions.zoom)
+                                if (!ui.mode.isScan && ui.zoom != null && ui.mm > 0) Compact { ZoomBar(ui.zoom, ui.mm, zooming, { zooming = it }, actions.zoom) }
                             }
                         }
                         if (info && pro) ViewfinderLine(ui)
@@ -284,7 +282,7 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                     if (ui.countdown > 0) Text("${ui.countdown}", Modifier.align(Alignment.Center), Color.White, fontSize = 96.sp, fontWeight = FontWeight.Light)
                 }
             }
-            Column(Modifier.background(if (glass) Brush.verticalGradient(listOf(Color(0x590B0B0C), Color(0xD90B0B0C))) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))).padding(bottom = insets.calculateBottomPadding())) {
+            Column(Modifier.background(if (glass) Brush.verticalGradient(listOf(Color(0x73000000), Color(0xE0000000))) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))).padding(bottom = insets.calculateBottomPadding())) {
                 // The same height in every mode, so that nothing jumps when the dial is turned.
                 Box(Modifier.fillMaxWidth().height(PANEL), Alignment.Center) {
                     if (ui.skill != null) SkillPanel(ui.skill, ui, actions) { strengthOpen = !strengthOpen } else when (ui.mode) {
@@ -296,7 +294,7 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                         CameraMode.PORTRAIT -> PortraitRow(ui.settings, actions.settings)
                         CameraMode.MANUAL -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             DialRow(ui, dial) { picked = it; menu = false }
-                            CommandWheel(dial, ui, actions)
+                            Compact { CommandWheel(dial, ui, actions) }
                         }
                         CameraMode.DOCUMENT -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(stringResource(R.string.auto_scan))
@@ -305,14 +303,14 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                         CameraMode.CARD -> Text(stringResource(if (ui.cardSide == 0) R.string.card_front else R.string.card_back), color = MaterialTheme.colorScheme.primary)
                     }
                 }
-                ModeDial(ui.mode, actions.mode, glass = glass, onAll = { modes = true }) {
+                ModeDial(ui.mode, actions.mode, onAll = { modes = true }) {
                     Box(Modifier.size(58.dp, 56.dp), Alignment.Center) {
                         if (ui.mode.isScan) { if (ui.pageCount > 0) PagesKey(ui.pageCount, actions.openPages) }
                         else if (ui.lastShot != null) LastShotButton(ui.lastShot, actions.openLast)
-                        else IconButton(actions.pick, Modifier.size(56.dp)) { Icon(painterResource(R.drawable.ic_photos), stringResource(R.string.open_photo), Modifier.size(28.dp)) }
+                        else RoundKey(R.drawable.ic_photos, stringResource(R.string.open_photo), actions.pick)
                     }
                     if (pro) BodyKey("AEL", stringResource(R.string.key_lock), ui.manual.locked, ui.manual.program != Program.MANUAL) { actions.manual(ui.manual.copy(locked = !ui.manual.locked)) }
-                    else if (ui.mode.isScan) Spacer(Modifier.size(58.dp))
+                    else if (ui.mode.isScan) Spacer(Modifier.size(60.dp))
                     else IconKey(R.drawable.ic_skill, stringResource(R.string.skills), ui.skill != null) { skills = true }
                     ShutterButton(ui.busy, actions.shoot)
                     if (pro) BodyKey(if (ui.manual.focus == null) "AF" else "MF", stringResource(if (ui.manual.focus == null) R.string.key_af else R.string.key_mf), ui.manual.focus != null, ui.abilities.focus) {
@@ -321,7 +319,7 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                         menu = false
                     } else IconKey(R.drawable.ic_modes, stringResource(R.string.modes), false) { modes = true }
                     Box(Modifier.size(58.dp, 56.dp), Alignment.Center) {
-                        IconButton(actions.flip, Modifier.size(56.dp)) { Icon(painterResource(R.drawable.ic_flip), stringResource(R.string.switch_camera), Modifier.size(28.dp)) }
+                        RoundKey(R.drawable.ic_flip, stringResource(R.string.switch_camera), actions.flip)
                     }
                 }
             }
@@ -366,23 +364,41 @@ private val MODE_LIST = listOf(CameraMode.AI, CameraMode.PHOTO, CameraMode.PORTR
 
 @Composable
 fun ModeList(mode: CameraMode, onPick: (CameraMode) -> Unit) = Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 24.dp), Arrangement.spacedBy(8.dp)) {
-    Text(stringResource(R.string.modes_title), Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.titleLarge)
+    Text(stringResource(R.string.modes_title), Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
     MODE_LIST.chunked(2).forEach { pair ->
         Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
             pair.forEach { m ->
                 val on = m == mode
                 Column(
-                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                        .selectable(on, role = Role.RadioButton) { onPick(m) }.padding(14.dp, 11.dp),
-                    Arrangement.spacedBy(2.dp),
+                    Modifier.weight(1f).fillMaxHeight().clip(LARGE).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                        .selectable(on, role = Role.RadioButton) { onPick(m) }.padding(16.dp, 14.dp),
+                    Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(stringResource(m.label), color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(m.about), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.sp)
+                    val tone = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(m.icon), null, Modifier.size(24.dp), tone)
+                        Text(stringResource(m.label), color = tone, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    Text(stringResource(m.about), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)
                 }
             }
         }
     }
 }
+
+private val CameraMode.icon: Int
+    @DrawableRes get() = when (this) {
+        CameraMode.AI -> R.drawable.ic_ai
+        CameraMode.PHOTO -> R.drawable.ic_camera
+        CameraMode.PORTRAIT -> R.drawable.ic_portrait
+        CameraMode.NIGHT -> R.drawable.ic_night
+        CameraMode.HDR -> R.drawable.ic_hdr
+        CameraMode.ACTION -> R.drawable.ic_action
+        CameraMode.LONG -> R.drawable.ic_long
+        CameraMode.MANUAL -> R.drawable.ic_manual
+        CameraMode.DOCUMENT -> R.drawable.ic_document
+        CameraMode.CARD -> R.drawable.ic_card
+    }
 
 private val CameraMode.about: Int
     @StringRes get() = when (this) {
@@ -676,16 +692,26 @@ private fun MoreSheet(settings: Settings, onChange: (Settings) -> Unit, onFrame:
 
 @Composable
 fun MoreSettings(s: Settings, onFrame: () -> Unit, onChange: (Settings) -> Unit) {
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp, 0.dp, 24.dp, 24.dp)) {
-        Toggle(R.string.set_sharpen, R.string.set_sharpen_why, s.autoSharpen) { onChange(s.copy(autoSharpen = it)) }
-        Toggle(R.string.set_coach, R.string.set_coach_why, s.coach) { onChange(s.copy(coach = it)) }
-        Toggle(R.string.set_grid, null, s.grid) { onChange(s.copy(grid = it)) }
-        Toggle(R.string.set_histogram, R.string.set_histogram_why, s.histogram) { onChange(s.copy(histogram = it)) }
-        Toggle(R.string.set_peaks, R.string.set_peaks_why, s.peaks) { onChange(s.copy(peaks = it)) }
-        Toggle(R.string.set_stamp, R.string.set_stamp_why, s.stamp) { onChange(s.copy(stamp = it)) }
-        Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onFrame).padding(vertical = 10.dp)) {
-            Text(stringResource(R.string.frame_edit), color = MaterialTheme.colorScheme.primary)
-            Text(stringResource(R.string.set_frame_why), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 24.dp)) {
+        Text(stringResource(R.string.menu), style = MaterialTheme.typography.titleLarge)
+        Heading(R.string.set_group_view)
+        Group {
+            Toggle(R.string.set_coach, R.string.set_coach_why, s.coach) { onChange(s.copy(coach = it)) }
+            Toggle(R.string.set_grid, null, s.grid) { onChange(s.copy(grid = it)) }
+            Toggle(R.string.set_histogram, R.string.set_histogram_why, s.histogram) { onChange(s.copy(histogram = it)) }
+            Toggle(R.string.set_peaks, R.string.set_peaks_why, s.peaks) { onChange(s.copy(peaks = it)) }
+        }
+        Heading(R.string.set_group_photo)
+        Group {
+            Toggle(R.string.set_sharpen, R.string.set_sharpen_why, s.autoSharpen) { onChange(s.copy(autoSharpen = it)) }
+            Toggle(R.string.set_stamp, R.string.set_stamp_why, s.stamp) { onChange(s.copy(stamp = it)) }
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onFrame).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(stringResource(R.string.frame_edit), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.set_frame_why), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                Icon(painterResource(R.drawable.ic_next), null, Modifier.size(24.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

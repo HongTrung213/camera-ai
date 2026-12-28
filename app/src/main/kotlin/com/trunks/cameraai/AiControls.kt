@@ -7,12 +7,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.trunks.cameraai.imaging.ColorTip
 import com.trunks.cameraai.imaging.Place
@@ -24,14 +21,19 @@ fun AiSheet(settings: Settings, place: Place?, onPlace: (Place?) -> Unit, onChan
 
 /** Where the photo is taken, and what the assistant may do by itself. */
 @Composable
-fun AiOptions(s: Settings, place: Place?, onPlace: (Place?) -> Unit, onChange: (Settings) -> Unit) = Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp, 0.dp, 24.dp, 24.dp)) {
+fun AiOptions(s: Settings, place: Place?, onPlace: (Place?) -> Unit, onChange: (Settings) -> Unit) = Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 24.dp)) {
     PlaceChoice(place, onPlace)
-    Text(stringResource(R.string.ai_options), Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.titleLarge)
-    Toggle(R.string.ai_poses, R.string.ai_poses_why, s.aiPoses) { onChange(s.copy(aiPoses = it)) }
-    Toggle(R.string.ai_angles, R.string.ai_angles_why, s.aiAngles) { onChange(s.copy(aiAngles = it)) }
-    Toggle(R.string.ai_frame, R.string.ai_frame_why, s.aiFrame) { onChange(s.copy(aiFrame = it)) }
-    Toggle(R.string.ai_auto, R.string.ai_auto_why, s.aiAuto) { onChange(s.copy(aiAuto = it)) }
-    Toggle(R.string.ai_shutter, R.string.ai_shutter_why, s.aiShutter) { onChange(s.copy(aiShutter = it)) }
+    Heading(R.string.ai_group_hints)
+    Group {
+        Toggle(R.string.ai_poses, R.string.ai_poses_why, s.aiPoses) { onChange(s.copy(aiPoses = it)) }
+        Toggle(R.string.ai_angles, R.string.ai_angles_why, s.aiAngles) { onChange(s.copy(aiAngles = it)) }
+    }
+    Heading(R.string.ai_options)
+    Group {
+        Toggle(R.string.ai_frame, R.string.ai_frame_why, s.aiFrame) { onChange(s.copy(aiFrame = it)) }
+        Toggle(R.string.ai_auto, R.string.ai_auto_why, s.aiAuto) { onChange(s.copy(aiAuto = it)) }
+        Toggle(R.string.ai_shutter, R.string.ai_shutter_why, s.aiShutter) { onChange(s.copy(aiShutter = it)) }
+    }
 }
 
 internal val ColorTip.label: Int

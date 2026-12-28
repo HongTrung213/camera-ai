@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -156,15 +154,15 @@ class FramePick(val picture: Bitmap, val reason: Better)
 @Composable
 fun AiPanel(ui: CameraUi, actions: CameraActions, tab: AiTab, onTab: (AiTab) -> Unit, onOptions: () -> Unit) = Column(Modifier.fillMaxWidth()) {
     val s = ui.settings
-    Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 8.dp, end = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 4.dp, end = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         AiTabKey(AiTab.POSES, tab, onTab, s.aiPoses) { actions.settings(s.copy(aiPoses = it)) }
         AiTabKey(AiTab.ANGLES, tab, onTab, s.aiAngles) { actions.settings(s.copy(aiAngles = it)) }
         AiTabKey(AiTab.COLORS, tab, onTab)
-        Box(Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onOptions), Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_tune), stringResource(R.string.ai_options), Modifier.size(20.dp))
+        Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onOptions), Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_tune), stringResource(R.string.ai_options), Modifier.size(22.dp))
         }
     }
-    Box(Modifier.fillMaxWidth().height(58.dp), Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(60.dp), Alignment.Center) {
         when (tab) {
             AiTab.POSES -> if (!s.aiPoses) Note(R.string.poses_off) else {
                 // The order stays while an idea is in use, so that the cards do not run away.
@@ -208,12 +206,12 @@ private val Better.label: Int
 @Composable
 private fun AiTabKey(t: AiTab, tab: AiTab, onTab: (AiTab) -> Unit, on: Boolean? = null, onSwitch: (Boolean) -> Unit = {}) = Row(verticalAlignment = Alignment.CenterVertically) {
     val here = t == tab
-    Box(Modifier.height(40.dp).clip(CircleShape).selectable(here, role = Role.Tab) { onTab(t) }.padding(start = 10.dp, end = if (on == null) 10.dp else 3.dp), Alignment.Center) {
-        Text(stringResource(t.label), color = pick(here), fontSize = 14.sp, fontWeight = if (here) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+    Box(Modifier.height(48.dp).clip(CircleShape).selectable(here, role = Role.Tab) { onTab(t) }.padding(start = 10.dp, end = if (on == null) 10.dp else 3.dp), Alignment.Center) {
+        Text(stringResource(t.label), color = if (here) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, fontWeight = if (here) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
     }
     if (on == null) return@Row
     val name = stringResource(t.switch)
-    Box(Modifier.size(46.dp, 40.dp).toggleable(on, role = Role.Switch) { onSwitch(it); if (it) onTab(t) }.semantics { contentDescription = name }, Alignment.Center) {
+    Box(Modifier.size(48.dp).toggleable(on, role = Role.Switch) { onSwitch(it); if (it) onTab(t) }.semantics { contentDescription = name }, Alignment.Center) {
         Box(Modifier.size(36.dp, 20.dp).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, CircleShape).border(1.dp, if (on) Color.Transparent else MaterialTheme.colorScheme.outline, CircleShape).padding(3.dp), if (on) Alignment.CenterEnd else Alignment.CenterStart) {
             Box(Modifier.size(14.dp).background(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
         }
@@ -236,45 +234,43 @@ private fun <T : Any> Cards(all: List<T>, chosen: Int, card: @Composable (T) -> 
     LazyRow(Modifier.fillMaxWidth(), state, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) { items(all) { card(it) } }
 }
 
+/** What is chosen has an edge of light and does not outshine the picture. */
+@Composable
+private fun Modifier.card(on: Boolean) = clip(MEDIUM).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+    .then(if (on) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, MEDIUM) else Modifier)
+
 @Composable
 private fun IdeaCard(on: Boolean, name: String, about: String, onClick: () -> Unit, picture: @Composable () -> Unit) {
-    val tone = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val tone = MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.height(58.dp).clip(RoundedCornerShape(12.dp)).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+        Modifier.height(60.dp).card(on)
             .selectable(on, role = Role.RadioButton, onClick = onClick).padding(start = 8.dp, end = 13.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
         picture()
         Column {
-            Text(name, color = tone, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(about, color = tone.copy(alpha = .75f), fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
+            Text(name, color = if (on) MaterialTheme.colorScheme.primary else tone, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(about, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
         }
     }
 }
 
 @Composable
 private fun FrameCard(frame: FramePick, on: Boolean, modifier: Modifier, onClick: () -> Unit) = Row(
-    modifier.height(58.dp).clip(RoundedCornerShape(12.dp)).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+    modifier.height(60.dp).card(on)
         .selectable(on, role = Role.RadioButton, onClick = onClick).padding(4.dp),
     Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
 ) {
     Image(frame.picture.asImageBitmap(), null, Modifier.height(50.dp).widthIn(max = 56.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
-    Text(stringResource(frame.reason.label), color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 3)
+    Text(stringResource(frame.reason.label), color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 3)
 }
 
 /** Where the photo is being taken, for when the app got it wrong. */
 @Composable
 fun PlaceChoice(place: Place?, onPick: (Place?) -> Unit) = Column(Modifier.padding(bottom = 10.dp), Arrangement.spacedBy(10.dp)) {
     Text(stringResource(R.string.place_title), style = MaterialTheme.typography.titleLarge)
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        (listOf(null) + Place.entries.filter { it != Place.SNOW && it != Place.SPORT }).forEach { p ->
-            val on = p == place
-            Text(
-                stringResource(p?.label ?: R.string.place_auto),
-                Modifier.clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant).selectable(on, role = Role.RadioButton) { onPick(p) }.padding(14.dp, 10.dp),
-                color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, fontSize = 14.sp,
-            )
-        }
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        (listOf(null) + Place.entries.filter { it != Place.SNOW && it != Place.SPORT }).forEach { p -> Pill(p == place, { onPick(p) }, stringResource(p?.label ?: R.string.place_auto)) }
     }
 }
 
@@ -306,7 +302,7 @@ fun words(coaching: Coaching, idea: Idea, stops: List<Int>): String = when (coac
 /** Why this pose was offered, and what to tell the person in the picture. */
 @Composable
 fun PoseTip(idea: Idea, place: Place?, offered: Boolean) = Column(
-    Modifier.clip(RoundedCornerShape(12.dp)).background(Shade).padding(14.dp, 8.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally,
+    Modifier.clip(MEDIUM).background(Shade).padding(14.dp, 8.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally,
 ) {
     val name = stringResource(idea.title)
     Text(
@@ -354,7 +350,7 @@ fun ViewTip(view: Vantage, place: Place, mm: Float, stops: List<Int>, onLens: (I
     LaunchedEffect(view, place) { delay(10_000); if (!kept) open = false }
     val (name, how) = view.words
     Column(
-        Modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(12.dp)).background(Shade).clickable(role = Role.Button) { open = !open; kept = true }.padding(horizontal = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        Modifier.widthIn(max = 420.dp).clip(MEDIUM).background(Shade).clickable(role = Role.Button) { open = !open; kept = true }.padding(horizontal = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(stringResource(R.string.view_place, stringResource(place.label), stringResource(name)), Modifier.padding(vertical = if (open) 8.dp else 11.dp), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         if (!open) return@Column
@@ -369,20 +365,20 @@ fun ViewTip(view: Vantage, place: Place, mm: Float, stops: List<Int>, onLens: (I
 }
 
 @Composable
-private fun TipKey(text: String, onClick: () -> Unit) = Box(Modifier.height(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp), Alignment.Center) {
+private fun TipKey(text: String, onClick: () -> Unit) = Box(Modifier.height(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp), Alignment.Center) {
     Text(text, color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
 fun NextPose(onNext: () -> Unit) = Row(
-    Modifier.height(44.dp).clip(CircleShape).background(Shade).clickable(role = Role.Button, onClick = onNext).padding(start = 14.dp, end = 12.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
+    Modifier.height(48.dp).clip(CircleShape).background(Shade).clickable(role = Role.Button, onClick = onNext).padding(start = 14.dp, end = 12.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
 ) {
     Text(stringResource(R.string.other_pose), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     Icon(painterResource(R.drawable.ic_next), null, Modifier.size(18.dp), Color.White)
 }
 
 @Composable
-fun FlipPose(onFlip: () -> Unit) = Box(Modifier.size(44.dp).clip(CircleShape).background(Shade).clickable(role = Role.Button, onClick = onFlip), Alignment.Center) {
+fun FlipPose(onFlip: () -> Unit) = Box(Modifier.size(48.dp).clip(CircleShape).background(Shade).clickable(role = Role.Button, onClick = onFlip), Alignment.Center) {
     Icon(painterResource(R.drawable.ic_mirror), stringResource(R.string.flip_pose), Modifier.size(22.dp), Color.White)
 }
 

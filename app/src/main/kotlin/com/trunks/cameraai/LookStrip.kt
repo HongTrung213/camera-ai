@@ -18,9 +18,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +73,7 @@ class LookThumbs {
 fun LookStrip(thumbs: Map<Look, Bitmap>, selected: Look, suggested: Look?, enabled: Boolean = true, strength: Float? = null, small: Boolean = false, onPick: (Look) -> Unit) {
     val state = rememberLazyListState()
     LaunchedEffect(selected) { state.animateScrollToItem((selected.ordinal - 2).coerceAtLeast(0)) }
-    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         items(Look.entries) { look ->
             val on = look == selected
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -81,10 +81,10 @@ fun LookStrip(thumbs: Map<Look, Bitmap>, selected: Look, suggested: Look?, enabl
                     Box(Modifier.padding(start = 2.dp, end = 10.dp).size(1.dp, 40.dp).background(MaterialTheme.colorScheme.outline))
                 }
                 Column(
-                    Modifier.width(66.dp).clip(RoundedCornerShape(10.dp)).selectable(on, enabled, Role.Tab) { onPick(look) },
+                    Modifier.width(70.dp).clip(MEDIUM).selectable(on, enabled, Role.Tab) { onPick(look) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    val shape = RoundedCornerShape(10.dp)
+                    val shape = MEDIUM
                     Box(
                         Modifier.size(56.dp, if (small) 42.dp else 56.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
                             .then(if (on) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
@@ -92,12 +92,12 @@ fun LookStrip(thumbs: Map<Look, Bitmap>, selected: Look, suggested: Look?, enabl
                         thumbs[look]?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                         if (on && look != Look.NONE && strength != null) Text(
                             "${(strength * 100).roundToInt()}%", Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Shade).padding(vertical = 1.dp),
-                            MaterialTheme.colorScheme.primary, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                            MaterialTheme.colorScheme.primary, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                         )
-                        if (look == suggested && !on) Text("✦", Modifier.align(Alignment.TopEnd).padding(4.dp), MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                        if (look == suggested && !on) Icon(painterResource(R.drawable.ic_ai), null, Modifier.align(Alignment.TopEnd).padding(4.dp).background(Shade, SMALL).padding(2.dp).size(16.dp), MaterialTheme.colorScheme.primary)
                     }
                     Text(
-                        stringResource(look.label), Modifier.padding(top = 3.dp), pick(on), fontSize = 11.sp, lineHeight = 13.sp,
+                        stringResource(look.label), Modifier.padding(top = 3.dp), pick(on), fontSize = 12.sp, lineHeight = 16.sp,
                         fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -110,7 +110,7 @@ fun LookStrip(thumbs: Map<Look, Bitmap>, selected: Look, suggested: Look?, enabl
 fun StrengthRow(strength: Float, modifier: Modifier = Modifier, enabled: Boolean = true, onChange: (Float) -> Unit) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.strength), style = MaterialTheme.typography.bodyMedium)
-        Slider(strength, onChange, Modifier.weight(1f).padding(horizontal = 10.dp), enabled)
+        FineSlider(strength, onChange, Modifier.weight(1f).padding(horizontal = 10.dp), enabled)
         Text("${(strength * 100).roundToInt()}%", Modifier.width(44.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
     }
 }

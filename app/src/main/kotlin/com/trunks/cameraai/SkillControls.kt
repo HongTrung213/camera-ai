@@ -21,9 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -38,10 +38,12 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -57,16 +59,16 @@ import com.trunks.cameraai.imaging.SkillId
 /** Angles of the skill in use, and below them the colours that suit it. */
 @Composable
 fun SkillPanel(active: ActiveSkill, ui: CameraUi, actions: CameraActions, onStrength: () -> Unit) {
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), Arrangement.spacedBy(6.dp)) {
             active.skill.angles.forEachIndexed { i, angle ->
                 val on = i == active.angle
                 Row(
-                    Modifier.height(44.dp).clip(RoundedCornerShape(10.dp)).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                    Modifier.height(48.dp).clip(MEDIUM).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                         .selectable(on, role = Role.RadioButton) { actions.skill(active.id, i) }.padding(start = 8.dp, end = 13.dp),
                     Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
                 ) {
-                    val tone = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    val tone = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     TiltIcon(angle, tone)
                     Text(stringResource(angle.name), color = tone, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
@@ -76,7 +78,7 @@ fun SkillPanel(active: ActiveSkill, ui: CameraUi, actions: CameraActions, onStre
             (active.skill.looks + Look.NONE).forEach { look ->
                 val on = look == ui.settings.look
                 Row(
-                    Modifier.height(44.dp).clip(RoundedCornerShape(10.dp)).selectable(on, role = Role.RadioButton) {
+                    Modifier.height(48.dp).clip(MEDIUM).selectable(on, role = Role.RadioButton) {
                         // As on the strip of looks, a second tap opens the strength.
                         if (on) onStrength() else actions.settings(ui.settings.copy(look = look))
                     }.padding(4.dp, 0.dp, 10.dp, 0.dp),
@@ -106,7 +108,7 @@ internal fun TiltIcon(angle: Angle, color: Color) = Canvas(Modifier.size(26.dp))
 
 @Composable
 internal fun OverlayText(text: String, color: Color, modifier: Modifier = Modifier) =
-    Text(text, modifier.background(Shade, RoundedCornerShape(12.dp)).padding(14.dp, 8.dp), color, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+    Text(text, modifier.background(Shade, MEDIUM).padding(14.dp, 8.dp), color, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
 
 @Composable
 fun SkillTip(angle: Angle) = OverlayText(stringResource(angle.tip), Color.White)
@@ -116,9 +118,9 @@ fun TrailsSwitch(s: Settings, onChange: (Settings) -> Unit) = Row(Modifier.backg
     for ((trails, name) in listOf(false to R.string.long_smooth, true to R.string.long_trails)) {
         val on = s.trails == trails
         Text(
-            stringResource(name), Modifier.clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
-                .selectable(on, role = Role.RadioButton) { onChange(s.copy(trails = trails)) }.padding(14.dp, 8.dp),
-            color = if (on) MaterialTheme.colorScheme.onPrimary else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            stringResource(name), Modifier.clip(CircleShape).background(if (on) Raised else Color.Transparent)
+                .selectable(on, role = Role.RadioButton) { onChange(s.copy(trails = trails)) }.padding(16.dp, 13.dp),
+            color = if (on) MaterialTheme.colorScheme.primary else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
         )
     }
 }
@@ -134,7 +136,17 @@ private val CheckKind.label: Int
 /** What is right already and what is not. */
 @Composable
 fun CheckRow(lesson: Lesson) = Row(Modifier.background(Shade, CircleShape).padding(12.dp, 5.dp), Arrangement.spacedBy(12.dp)) {
-    lesson.checks.forEach { Text((if (it.ok) "✓ " else "○ ") + stringResource(it.kind.label), color = if (it.ok) Confirm else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+    lesson.checks.forEach { check ->
+        val tone = if (check.ok) Confirm else Color.White
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(12.dp)) {
+                val line = 1.8.dp.toPx()
+                if (check.ok) { drawLine(tone, Offset(size.width * .1f, center.y), Offset(size.width * .4f, size.height * .8f), line, StrokeCap.Round); drawLine(tone, Offset(size.width * .4f, size.height * .8f), Offset(size.width * .95f, size.height * .2f), line, StrokeCap.Round) }
+                else drawCircle(tone, size.width / 2 - line, style = Stroke(line))
+            }
+            Text(stringResource(check.kind.label), color = tone, fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+        }
+    }
 }
 
 /** Where the subject belongs. */
@@ -188,17 +200,17 @@ fun SkillList(active: ActiveSkill?, suggested: SkillId?, onPick: (SkillId) -> Un
 }
 
 @Composable
-private fun Heading(@StringRes text: Int) = Text(stringResource(text), Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-
-@Composable
 private fun SkillCard(skill: Skill, on: Boolean, star: Boolean, modifier: Modifier, onClick: () -> Unit) = Column(
-    modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-        .then(if (on || star) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)) else Modifier)
-        .selectable(on, role = Role.Button, onClick = onClick).padding(14.dp, 11.dp),
+    modifier.clip(MEDIUM).background(MaterialTheme.colorScheme.surfaceVariant)
+        .then(if (on || star) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, MEDIUM) else Modifier)
+        .selectable(on, role = Role.Button, onClick = onClick).padding(16.dp, 13.dp),
     Arrangement.spacedBy(2.dp),
 ) {
-    Text((if (star) "✦ " else "") + stringResource(skill.name), color = if (on || star) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-    Text(stringResource(skill.why), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (star) Icon(painterResource(R.drawable.ic_ai), null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
+        Text(stringResource(skill.name), color = if (on || star) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 22.sp)
+    }
+    Text(stringResource(skill.why), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)
 }
 
 /** How to take the picture, in a few steps. */
@@ -207,7 +219,7 @@ private fun Steps(skill: Skill, onEnd: () -> Unit) = Column(Modifier.fillMaxWidt
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(skill.name), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         Text(
-            stringResource(R.string.skill_end), Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).clickable(role = Role.Button, onClick = onEnd).padding(16.dp, 10.dp),
+            stringResource(R.string.skill_end), Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).clickable(role = Role.Button, onClick = onEnd).padding(18.dp, 14.dp),
             fontSize = 14.sp, fontWeight = FontWeight.Medium,
         )
     }

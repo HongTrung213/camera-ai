@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -103,20 +102,20 @@ fun ZoomBar(scale: ZoomScale, mm: Float, open: Boolean, onOpen: (Boolean) -> Uni
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (open) Ring(scale, mm)
-        Row(Modifier.widthIn(max = 52.dp * scale.quick.size).height(46.dp).background(Shade, RoundedCornerShape(23.dp)).padding(3.dp)) {
+        Row(Modifier.widthIn(max = 52.dp * scale.quick.size).height(48.dp).background(Shade, CircleShape)) {
             val current = scale.quick.lastOrNull { it <= mm * 1.02f } ?: scale.quick.first()
             scale.quick.forEach { stop ->
                 val on = stop == current
-                val tone = if (on) MaterialTheme.colorScheme.onPrimary else Color.White
+                val tone = if (on) MaterialTheme.colorScheme.primary else Color.White
                 // The chosen step shows the exact zoom, also in between two steps.
                 val shown = if (on) mm else stop
                 Column(
-                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
-                        .selectable(on, role = Role.RadioButton) { change(stop, true) },
+                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape).selectable(on, role = Role.RadioButton) { change(stop, true) }
+                        .padding(2.dp).background(if (on) Raised else Color.Transparent, CircleShape),
                     Arrangement.Center, Alignment.CenterHorizontally,
                 ) {
                     Text(scale.label(shown) + if (on) "×" else "", color = tone, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    if (on) Text("${shown.roundToInt()}mm", color = tone, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1)
+                    if (on) Text("${shown.roundToInt()}mm", color = tone, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
                 }
             }
         }
@@ -130,7 +129,7 @@ private fun Ring(scale: ZoomScale, mm: Float) {
     Canvas(Modifier.fillMaxWidth().height(104.dp).clipToBounds()) {
         val radius = RADIUS.toPx()
         val middle = Offset(size.width / 2, radius + 4.dp.toPx())
-        drawCircle(Color(0x8C0B0B0C), radius, middle)
+        drawCircle(Color(0x8C000000), radius, middle)
         drawCircle(Color(0x40FFFFFF), radius, middle, style = Stroke(1.dp.toPx()))
         val at = log2(mm)
         fun angle(length: Float) = (log2(length) - at) * OCTAVE
@@ -151,16 +150,16 @@ private fun Ring(scale: ZoomScale, mm: Float) {
             if (abs(a) < 10 || taken.any { abs(it - a) < 11 }) return@forEach
             taken += a
             rotate(a, middle) {
-                val zoom = measurer.measure(scale.label(mark), TextStyle(Color.White, 15.sp, FontWeight.SemiBold))
-                val length = measurer.measure("${mark.roundToInt()}mm", TextStyle(Color(0xB3FFFFFF), 10.sp))
+                val zoom = measurer.measure(scale.label(mark), TextStyle(Color.White, 15.sp, FontWeight.SemiBold, fontFamily = Letters))
+                val length = measurer.measure("${mark.roundToInt()}mm", TextStyle(Color(0xCCFFFFFF), 11.sp))
                 val top = middle.y - radius + 27.dp.toPx()
                 drawText(zoom, topLeft = Offset(middle.x - zoom.size.width / 2, top))
                 drawText(length, topLeft = Offset(middle.x - length.size.width / 2, top + zoom.size.height - 2.dp.toPx()))
             }
         }
         tick(0f, 3.dp, 20.dp, accent)
-        val zoom = measurer.measure(scale.label(mm) + "×", TextStyle(accent, 19.sp, FontWeight.Bold))
-        val length = measurer.measure("${mm.roundToInt()}mm", TextStyle(accent, 12.sp, FontWeight.Medium))
+        val zoom = measurer.measure(scale.label(mm) + "×", TextStyle(accent, 19.sp, FontWeight.Bold, fontFamily = Letters))
+        val length = measurer.measure("${mm.roundToInt()}mm", TextStyle(accent, 12.sp, FontWeight.Medium, fontFamily = Letters))
         val top = middle.y - radius + 32.dp.toPx()
         drawText(zoom, topLeft = Offset(middle.x - zoom.size.width / 2, top))
         drawText(length, topLeft = Offset(middle.x - length.size.width / 2, top + zoom.size.height - 2.dp.toPx()))

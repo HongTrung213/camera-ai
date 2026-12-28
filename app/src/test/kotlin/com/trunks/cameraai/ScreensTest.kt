@@ -560,6 +560,39 @@ class ScreensTest {
         assertEquals(Shape.FULL, shape)
     }
 
+    /** Everything that can be touched is large enough for a finger. */
+    private fun touchable() = rule.onAllNodes(androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().forEach { n ->
+        val dp = n.layoutInfo.density.density
+        val name = n.config.toString()
+        assertTrue("${n.size.height / dp} high: $name", n.size.height / dp >= 47.5f)
+        assertTrue("${n.size.width / dp} wide: $name", n.size.width / dp >= 43.5f)
+    }
+
+    @Test fun touch_camera() { show("touch_camera") { CameraContent(shaped(Shape.FOUR_THREE), CameraActions()) { Scene("coffee") } }; touchable() }
+    @Test fun touch_menu() { show("touch_menu") { CameraContent(shaped(Shape.FOUR_THREE), CameraActions(), startFn = true) { Scene("coffee") } }; touchable() }
+    @Test fun touch_manual() { show("touch_manual") { CameraContent(byHand, CameraActions(), startFn = true) { Scene("coffee") } }; touchable() }
+    @Test fun touch_ai() { show("touch_ai") { CameraContent(shaped(Shape.FOUR_THREE).copy(mode = CameraMode.AI), CameraActions()) { Scene("coffee") } }; touchable() }
+    @Test fun touch_skill() {
+        val active = using(SkillId.WATER)
+        show("touch_skill") { CameraContent(CameraUi(mode = CameraMode.LONG, settings = Settings().with(active.skill, active.way), skill = active, lesson = lesson(active, null, 0f), stops = stops, zoom = zoom, mm = 23f), CameraActions()) { Scene("coffee") } }
+        touchable()
+    }
+    @Test fun touch_modes() { show("touch_modes") { ModeList(CameraMode.PHOTO) {} }; touchable() }
+
+    /** The user can set larger letters for the whole phone. */
+    @Test fun large_letters() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        show("large_camera") { CameraContent(byHand, CameraActions(), startFn = true) { Scene("coffee") } }
+        rule.onNodeWithContentDescription("Chụp").assertIsDisplayed()
+        rule.onNodeWithText("Gợi ý góc").assertIsDisplayed()
+    }
+
+    @Test fun large_letters_photo() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        show("large_photo") { CameraContent(shaped(Shape.FOUR_THREE), CameraActions()) { Scene("coffee") } }
+        rule.onNodeWithText("Chân dung").assertIsDisplayed()
+    }
+
     @Test fun mode_list() {
         var mode = CameraMode.PHOTO
         show("mode_list") { ModeList(CameraMode.PHOTO) { mode = it } }

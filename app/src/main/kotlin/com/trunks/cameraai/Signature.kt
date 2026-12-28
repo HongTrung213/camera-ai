@@ -19,12 +19,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -125,10 +121,10 @@ fun SignaturePad(start: List<List<Offset>> = emptyList(), onDone: (Signature) ->
     var lines by remember { mutableStateOf(start) }
     val made = remember(lines) { Signature.of(lines) }
     val name = stringResource(R.string.sign_pad)
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(20.dp)).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, LARGE).padding(16.dp), Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.sign_title), style = MaterialTheme.typography.titleMedium)
         androidx.compose.foundation.Canvas(
-            Modifier.fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(12.dp)).background(Color.White).clipToBounds().semantics { contentDescription = name }
+            Modifier.fillMaxWidth().aspectRatio(1.5f).clip(MEDIUM).background(Color.White).clipToBounds().semantics { contentDescription = name }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -153,7 +149,7 @@ fun SignaturePad(start: List<List<Offset>> = emptyList(), onDone: (Signature) ->
             TextButton({ lines = emptyList() }, enabled = lines.isNotEmpty()) { Text(stringResource(R.string.sign_clear)) }
             Spacer(Modifier.weight(1f))
             TextButton(onClose) { Text(stringResource(R.string.close)) }
-            Button({ made?.let(onDone) }, enabled = made != null) { Text(stringResource(R.string.scan_done_corners)) }
+            MainButton({ made?.let(onDone) }, enabled = made != null) { Text(stringResource(R.string.scan_done_corners)) }
         }
     }
 }
@@ -194,7 +190,7 @@ fun SignaturePanel(at: Placed, actions: SignActions) = Column(Modifier.fillMaxWi
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val name = stringResource(R.string.sign_size)
         Text(name)
-        Slider(at.size, { actions.change(at.copy(size = it)) }, Modifier.weight(1f).semantics { contentDescription = name }, valueRange = Placed.SMALLEST..1f)
+        FineSlider(at.size, { actions.change(at.copy(size = it)) }, Modifier.weight(1f).semantics { contentDescription = name }, valueRange = Placed.SMALLEST..1f)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Ink(R.string.ink_blue, at.blue) { actions.change(at.copy(blue = true)) }
@@ -204,9 +200,9 @@ fun SignaturePanel(at: Placed, actions: SignActions) = Column(Modifier.fillMaxWi
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         TextButton(actions.remove, Modifier.weight(1f)) { Text(stringResource(R.string.sign_remove)) }
-        Button(actions.done, Modifier.weight(1f)) { Text(stringResource(R.string.scan_done_corners)) }
+        MainButton(actions.done, Modifier.weight(1f)) { Text(stringResource(R.string.scan_done_corners)) }
     }
 }
 
 @Composable
-private fun Ink(@StringRes name: Int, on: Boolean, onClick: () -> Unit) = FilterChip(on, onClick, { Text(stringResource(name)) })
+private fun Ink(@StringRes name: Int, on: Boolean, onClick: () -> Unit) = Pill(on, onClick, stringResource(name))

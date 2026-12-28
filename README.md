@@ -44,4 +44,5 @@ Cần JDK 21 và Android SDK 37.1.
 | `frame_body.onnx`, `frame_head.onnx` | Chấm bố cục (GAIC của Zeng và cộng sự, CVPR 2019; đã đổi sang ONNX) | lih627/Grid-Anchor-based-Image-Cropping-Pytorch | MIT |
 | `deblur.onnx` | Làm nét (NAFNet) | opencv/deblurring_nafnet | MIT |
 | `tessdata/vie.traineddata` | Đọc chữ (Tesseract) | tesseract-ocr/tessdata_fast | Apache 2.0 |
+| `res/font/be_vietnam_pro_*.ttf` | Phông chữ (Be Vietnam Pro) | google/fonts | OFL 1.1, xem `licenses/BeVietnamPro-OFL.txt` |
 | `depth.onnx` | Đo độ sâu để xóa phông (Depth Anything V2 Small, int8) | onnx-community/depth-anything-v2-small | Apache 2.0 |

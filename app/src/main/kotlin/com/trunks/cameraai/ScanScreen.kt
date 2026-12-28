@@ -30,17 +30,14 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -270,7 +267,7 @@ fun ScanContent(ui: ScanUi, actions: ScanActions, picture: @Composable () -> Uni
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(actions.back) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
-            Text(stringResource(R.string.scan_title, ui.index + 1, ui.count), Modifier.weight(1f))
+            Text(stringResource(R.string.scan_title, ui.index + 1, ui.count), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             if (!ui.adjusting && ui.signing == null) {
                 TextButton(actions.delete, enabled = idle) { Text(stringResource(R.string.delete_page)) }
                 IconButton(actions.share, enabled = idle) { Icon(painterResource(R.drawable.ic_share), stringResource(R.string.share)) }
@@ -282,12 +279,12 @@ fun ScanContent(ui: ScanUi, actions: ScanActions, picture: @Composable () -> Uni
             Modifier.fillMaxWidth().padding(8.dp), MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
         )
         if (ui.adjusting) {
-            Button(actions.adjust, Modifier.fillMaxWidth().padding(16.dp)) { Text(stringResource(R.string.scan_done_corners)) }
+            MainButton(actions.adjust, Modifier.fillMaxWidth().padding(16.dp)) { Text(stringResource(R.string.scan_done_corners)) }
             return@Column
         }
         if (ui.signing != null) { SignaturePanel(ui.signing, actions.signing); return@Column }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-            ScanStyle.entries.forEach { s -> FilterChip(s == ui.style, { actions.style(s) }, { Text(stringResource(s.label)) }, enabled = idle) }
+            ScanStyle.entries.forEach { s -> Pill(s == ui.style, { actions.style(s) }, stringResource(s.label), enabled = idle) }
         }
         Column(Modifier.fillMaxWidth().padding(8.dp, 2.dp)) {
             @Composable
@@ -306,8 +303,8 @@ fun ScanContent(ui: ScanUi, actions: ScanActions, picture: @Composable () -> Uni
             }
         }
         Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 16.dp), Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(actions.add, Modifier.weight(1f), enabled = idle) { Text(stringResource(R.string.add_page), maxLines = 1) }
-            Button(actions.pdf, Modifier.weight(1f), enabled = idle) { Text(stringResource(if (ui.saving) R.string.saving else R.string.save_pdf), maxLines = 1) }
+            QuietButton(actions.add, Modifier.weight(1f), enabled = idle) { Text(stringResource(R.string.add_page), maxLines = 1) }
+            MainButton(actions.pdf, Modifier.weight(1f), enabled = idle) { Text(stringResource(if (ui.saving) R.string.saving else R.string.save_pdf), maxLines = 1) }
         }
     }
     if (marking) MarkDialog(ui.mark, { actions.mark(it); marking = false }) { marking = false }
@@ -316,12 +313,12 @@ fun ScanContent(ui: ScanUi, actions: ScanActions, picture: @Composable () -> Uni
 
 @Composable
 private fun Tool(@DrawableRes icon: Int, @StringRes name: Int, enabled: Boolean, modifier: Modifier, onClick: () -> Unit, on: Boolean = false) = Column(
-    modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled, role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
-    Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
+    modifier.clip(MEDIUM).clickable(enabled, role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+    Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
 ) {
     val tone = if (!enabled) MaterialTheme.colorScheme.outline else if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Icon(painterResource(icon), null, tint = tone)
-    Text(stringResource(name), color = tone, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+    Text(stringResource(name), color = tone, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
 }
 
 @Composable

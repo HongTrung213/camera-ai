@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -25,12 +24,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 
 enum class FrameStyle(@param:StringRes val label: Int) {
     WHITE(R.string.frame_white), BLACK(R.string.frame_black), BORDER(R.string.frame_border), ON_PHOTO(R.string.frame_on_photo),
@@ -58,7 +55,7 @@ fun FrameEditor(s: Settings, mm: Int?, onChange: (Settings) -> Unit) {
     val design = s.design
     // Any change shows what the user wants, so the frame turns on with it.
     fun change(next: FrameDesign) = onChange(s.copy(design = next, frame = true))
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp, 0.dp, 20.dp, 24.dp), Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 24.dp), Arrangement.spacedBy(10.dp)) {
         Toggle(R.string.set_frame, R.string.set_frame_why, s.frame) { onChange(s.copy(frame = it)) }
         val preview = remember(design, mm, s.frame) {
             val picture = scenery()
@@ -66,13 +63,13 @@ fun FrameEditor(s: Settings, mm: Int?, onChange: (Settings) -> Unit) {
         }
         Image(preview.asImageBitmap(), stringResource(R.string.frame_preview), Modifier.fillMaxWidth().heightIn(max = 260.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FrameStyle.entries.forEach { FilterChip(it == design.style, { change(design.copy(style = it)) }, { Text(stringResource(it.label)) }) }
+            FrameStyle.entries.forEach { Pill(it == design.style, { change(design.copy(style = it)) }, stringResource(it.label)) }
         }
         Text(stringResource(R.string.frame_parts), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FramePart.entries.forEach { p ->
                 val on = p in design.parts
-                FilterChip(on, { change(design.copy(parts = if (on) design.parts - p else design.parts + p)) }, { Text(stringResource(p.label)) })
+                Pill(on, { change(design.copy(parts = if (on) design.parts - p else design.parts + p)) }, stringResource(p.label))
             }
         }
         OutlinedTextField(design.note, { change(design.copy(note = it.take(60))) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.frame_note)) }, placeholder = { Text(stringResource(R.string.frame_note_example)) }, singleLine = true)

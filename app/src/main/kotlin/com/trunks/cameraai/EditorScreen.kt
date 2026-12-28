@@ -24,17 +24,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -126,7 +120,7 @@ fun EditorContent(ui: EditorUi, actions: EditorActions, startTab: Int = 0) {
             Box(Modifier.weight(1f))
             if (ui.canUndo) IconButton(actions.undo, enabled = idle) { Icon(painterResource(R.drawable.ic_undo), stringResource(R.string.undo)) }
             IconButton(actions.share, enabled = idle) { Icon(painterResource(R.drawable.ic_share), stringResource(R.string.share)) }
-            Button(actions.save, Modifier.padding(start = 4.dp, end = 8.dp), enabled = idle) { Text(stringResource(if (ui.saving) R.string.saving else R.string.save)) }
+            MainButton(actions.save, Modifier.padding(start = 4.dp, end = 8.dp), enabled = idle) { Text(stringResource(if (ui.saving) R.string.saving else R.string.save)) }
         }
         Photo(ui, picking = tab == 4, focusing = tab == 3 && ui.portrait != null, actions, Modifier.weight(1f).fillMaxWidth())
         Text(
@@ -134,14 +128,6 @@ fun EditorContent(ui: EditorUi, actions: EditorActions, startTab: Int = 0) {
             color = if (ui.message != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
         )
-        PrimaryTabRow(tab) {
-            listOf(R.string.tab_ai, R.string.tab_color, R.string.tab_adjust, R.string.tab_blur, R.string.tab_sharpen).forEachIndexed { i, name ->
-                // The text slot of a tab has side margins that cut the longest name on a phone.
-                Tab(tab == i, { tab = i }, Modifier.height(48.dp), unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
-                    Text(stringResource(name), style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
-                }
-            }
-        }
         // As low as the controls allow, because the photo matters most.
         Box(Modifier.fillMaxWidth().height(168.dp)) {
             when (tab) {
@@ -151,6 +137,11 @@ fun EditorContent(ui: EditorUi, actions: EditorActions, startTab: Int = 0) {
                 3 -> BlurPanel(ui, idle, actions)
                 else -> SharpenPanel(ui, idle, actions)
             }
+        }
+        // At the bottom, in reach of the thumb.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(top = 4.dp)) {
+            listOf(R.drawable.ic_ai to R.string.tab_ai, R.drawable.ic_color to R.string.tab_color, R.drawable.ic_tune to R.string.tab_adjust, R.drawable.ic_blur to R.string.tab_blur, R.drawable.ic_sharpen to R.string.tab_sharpen)
+                .forEachIndexed { i, (icon, name) -> SectionKey(icon, name, tab == i, Modifier.weight(1f)) { tab = i } }
         }
     }
 }
@@ -205,7 +196,7 @@ private fun VersionPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp)) {
         ui.versions.forEachIndexed { i, v ->
             val on = if (ui.version == null) i == 0 else v === ui.version
-            val shape = RoundedCornerShape(12.dp)
+            val shape = MEDIUM
             Column(Modifier.clip(shape).selectable(on, enabled, Role.RadioButton) { actions.version(v) }, Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
                 Image(
                     v.picture.asImageBitmap(), null, Modifier.size(92.dp, 112.dp).clip(shape).then(if (on) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
@@ -242,7 +233,7 @@ private fun AdjustPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions) 
             Adjustment.entries.forEach { a ->
                 val value = a.of(p)
                 Column(
-                    Modifier.clip(RoundedCornerShape(10.dp)).background(if (a == now) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                    Modifier.clip(MEDIUM).background(if (a == now) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
                         .selectable(a == now, enabled, Role.Tab) { now = a }.padding(12.dp, 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -252,7 +243,7 @@ private fun AdjustPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions) 
             }
         }
         // Settle on exactly zero near the middle, which is hard to hit with a finger.
-        Slider(now.of(p), { v -> actions.change(now.set(p, if (v in -0.04f..0.04f) 0f else v)) }, Modifier.padding(horizontal = 20.dp), enabled, valueRange = -1f..1f)
+        FineSlider(now.of(p), { v -> actions.change(now.set(p, if (v in -0.04f..0.04f) 0f else v)) }, Modifier.padding(horizontal = 20.dp), enabled, valueRange = -1f..1f)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.SpaceBetween) {
             TextButton({ actions.change(ColorParams()); actions.look(Look.NONE) }, enabled = enabled && !(p.isNeutral && ui.look == Look.NONE)) { Text(stringResource(R.string.reset)) }
             TextButton(actions.auto, enabled = enabled) { Text(stringResource(R.string.auto_adjust)) }
@@ -266,7 +257,7 @@ private fun BlurPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions) {
         val p = ui.portrait
         if (p == null) {
             Text(stringResource(R.string.blur_why), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(actions.startBlur, Modifier.fillMaxWidth(), enabled = enabled) { Text(stringResource(if (ui.working) R.string.blurring else R.string.blur_start)) }
+            MainButton(actions.startBlur, Modifier.fillMaxWidth(), enabled = enabled) { Text(stringResource(if (ui.working) R.string.blurring else R.string.blur_start)) }
             return@Column
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -274,10 +265,10 @@ private fun BlurPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions) {
             TextButton({ actions.blur(null) }, enabled = enabled) { Text(stringResource(R.string.blur_off)) }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-            APERTURES.forEach { f -> FilterChip(f == p.aperture, { actions.blur(p.copy(aperture = f)) }, { Text("f/$f") }, enabled = enabled) }
+            APERTURES.forEach { f -> Pill(f == p.aperture, { actions.blur(p.copy(aperture = f)) }, "f/$f", enabled = enabled) }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-            Bokeh.entries.forEach { b -> FilterChip(b == p.bokeh, { actions.blur(p.copy(bokeh = b)) }, { Text(stringResource(b.label)) }, enabled = enabled) }
+            Bokeh.entries.forEach { b -> Pill(b == p.bokeh, { actions.blur(p.copy(bokeh = b)) }, stringResource(b.label), enabled = enabled) }
         }
     }
 }
@@ -293,11 +284,11 @@ private fun SharpenPanel(ui: EditorUi, enabled: Boolean, actions: EditorActions)
         }
         Text(stringResource(if (ui.found.isEmpty()) R.string.sharpen_none else R.string.sharpen_pick), color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (ui.found.isNotEmpty()) {
-            Button({ actions.sharpen(ui.selected) }, Modifier.fillMaxWidth(), enabled = enabled && ui.selected != null) {
+            MainButton({ actions.sharpen(ui.selected) }, Modifier.fillMaxWidth(), enabled = enabled && ui.selected != null) {
                 val mark = if (ui.selected in ui.blurred) " (${stringResource(R.string.blurry)})" else ""
                 Text(stringResource(R.string.sharpen_object) + mark)
             }
         }
-        OutlinedButton({ actions.sharpen(null) }, Modifier.fillMaxWidth(), enabled = enabled) { Text(stringResource(R.string.sharpen_all)) }
+        QuietButton({ actions.sharpen(null) }, Modifier.fillMaxWidth(), enabled = enabled) { Text(stringResource(R.string.sharpen_all)) }
     }
 }
