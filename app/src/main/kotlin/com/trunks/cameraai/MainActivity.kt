@@ -34,7 +34,8 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     when (val screen = model.screen.collectAsStateWithLifecycle().value) {
                         Screen.Camera -> CameraRoute(model)
-                        is Screen.Edit -> EditorRoute(model, screen.uri)
+                        is Screen.Edit -> EditorRoute(model, screen.uri, screen.from)
+                        is Screen.Library -> LibraryRoute(model, screen)
                         Screen.Scan -> ScanRoute(model)
                     }
                 }

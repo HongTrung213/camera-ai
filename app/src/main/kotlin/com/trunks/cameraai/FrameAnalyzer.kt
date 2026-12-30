@@ -8,6 +8,7 @@ import com.trunks.cameraai.imaging.Assist
 import com.trunks.cameraai.imaging.Body
 import com.trunks.cameraai.imaging.Box
 import com.trunks.cameraai.imaging.Coaching
+import com.trunks.cameraai.imaging.CodeReader
 import com.trunks.cameraai.imaging.ColorAdvice
 import com.trunks.cameraai.imaging.ColorGuide
 import com.trunks.cameraai.imaging.CompositionCoach
@@ -28,6 +29,8 @@ import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.Say
 import com.trunks.cameraai.imaging.Scene
 import com.trunks.cameraai.imaging.SceneKind
+import com.trunks.cameraai.imaging.SceneMemory
+import com.trunks.cameraai.imaging.SceneTag
 import com.trunks.cameraai.imaging.ShotPlan
 import com.trunks.cameraai.imaging.ShotPlanner
 import com.trunks.cameraai.imaging.SkillCoach
@@ -60,12 +63,14 @@ import org.opencv.imgproc.Imgproc
  * @param people how many are in the picture
  * @param bodies how the people hold themselves, in the AI mode
  * @param found everything recognised, and the picture's [aspect] and the camera's [pitch]
+ * @param scene what the picture shows, and the text of a QR [code] in it
  * @param skill what suits the picture, and its [angle]
  */
 class Sight(
     val hint: Hint, val subject: Detection?, val tilt: Float?, val luma: Double, val color: ColorAdvice, val lesson: Lesson?, val direction: Direction?, val tip: Hint?,
     val skill: SkillId?, val angle: Int, val plan: ShotPlan, val place: Place?, val coaching: Coaching?, val people: Int,
     val bodies: List<Body>, val aspect: Float, val frames: List<FramePick>,
+    val scene: SceneTag?, val code: String?,
 )
 
 data class Assists(val histogram: Boolean = false, val peaks: Boolean = false)
@@ -88,6 +93,9 @@ class FrameAnalyzer(
     /** The pose the user chose, and the focal length in use. */
     private val chosen: () -> IdeaCoach?,
     private val mm: () -> Float,
+    /** Whether to name the scene, and whether to read QR codes. */
+    private val names: () -> Boolean,
+    private val codes: () -> Boolean,
     private val onAdvice: (Sight) -> Unit,
     private val onPage: (Quad?) -> Unit,
     private val assists: () -> Assists,
@@ -178,7 +186,21 @@ class FrameAnalyzer(
         }
         guiding = direction?.stage == Stage.GUIDING
         val shots = plan.next(ShotPlanner.plan(scene, color.kind))
-        if (mode() == CameraMode.AI && now - placedAt > 900 && motion.shake < .8f) { placedAt = now; places.next(engine.place(scene)) }
+        val naming = names()
+        if (!naming) { scenes = SceneMemory(); tag = null }
+        if ((naming || mode() == CameraMode.AI) && now - placedAt > 900 && motion.shake < .8f) {
+            placedAt = now
+            val seen = engine.read(scene)
+            if (mode() == CameraMode.AI) places.next(engine.places.match(seen))
+            if (naming) tag = scenes.next(engine.scenes.match(seen), found)
+        }
+        if (!codes()) code = null
+        else if (now - codeAt > 600) {
+            val read = codeReader.read(scene)
+            // A code that is hard to read must not flicker.
+            codeAt = now
+            if (read != null) { code = read; codeSeen = now } else if (now - codeSeen > 3000) code = null
+        }
         val people = people(found)
         val leading = chosen()
         // While a pose is copied every movement counts; before that a look now and then is enough.
@@ -197,7 +219,7 @@ class FrameAnalyzer(
             Sight(
                 hint, subject?.let { it.copy(box = onScreen(it.box)) }, tilt, luma, color, lesson?.let { Lesson(it.checks, it.subject?.let(::onScreen), it.frame?.let(::onScreen)) },
                 direction?.copy(target = direction.target?.let(::onScreen)), tip.next(high), fitting, best, shots, places.place, coaching, crowd.next((people.size - parts).coerceAtLeast(0)),
-                bodies, aspect, frames,
+                bodies, aspect, frames, tag, code,
             ),
         )
     }
@@ -230,6 +252,12 @@ class FrameAnalyzer(
     private var guiding = false
     private val places = PlaceMemory()
     private var placedAt = 0L
+    private var scenes = SceneMemory()
+    private var tag: SceneTag? = null
+    private val codeReader by lazy { CodeReader() }
+    private var code: String? = null
+    private var codeAt = 0L
+    private var codeSeen = 0L
     private val crowd = Steady(0, 4)
     private var bodies = emptyList<Body>()
     private var posedAt = 0L

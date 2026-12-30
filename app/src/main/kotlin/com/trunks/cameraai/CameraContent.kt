@@ -84,6 +84,7 @@ import com.trunks.cameraai.imaging.Look
 import com.trunks.cameraai.imaging.Place
 import com.trunks.cameraai.imaging.Quad
 import com.trunks.cameraai.imaging.Say
+import com.trunks.cameraai.imaging.SceneTag
 import com.trunks.cameraai.imaging.ShotPlan
 import com.trunks.cameraai.imaging.SkillId
 import com.trunks.cameraai.imaging.Stage
@@ -145,6 +146,9 @@ data class CameraUi(
     val suggestedAngle: Int = 0,
     /** How the assistant is going to take the photo. */
     val plan: ShotPlan = ShotPlan.ONE,
+    /** What the camera is looking at, and the text of a QR code in the picture. */
+    val scene: SceneTag? = null,
+    val code: String? = null,
     /** Where the photo is taken, as recognised or as the user said. */
     val place: Place? = null,
     /** What the user said it is, or null to leave it to the app. */
@@ -173,7 +177,7 @@ class CameraActions(
     val openPages: () -> Unit = {}, val focal: (Int) -> Unit = {}, val zoom: (Float, Boolean) -> Unit = { _, _ -> }, val manual: (Manual) -> Unit = {},
     val takeColor: (ColorAdvice?) -> Unit = {}, val skill: (SkillId, Int) -> Unit = { _, _ -> }, val endSkill: () -> Unit = {}, val resetEv: () -> Unit = {},
     val idea: (Idea?) -> Unit = {}, val flipPose: () -> Unit = {}, val nextPose: () -> Unit = {}, val frame: (Int?) -> Unit = {}, val tab: (AiTab) -> Unit = {}, val place: (Place?) -> Unit = {},
-    val reach: () -> Unit = {},
+    val reach: () -> Unit = {}, val openCode: (String) -> Unit = {}, val copy: (String) -> Unit = {},
 )
 
 enum class Dial(@param:StringRes val label: Int) { SHUTTER(R.string.dial_shutter), ISO(R.string.dial_iso), EV(R.string.dial_ev), FOCUS(R.string.dial_focus), BALANCE(R.string.dial_balance), LOOK(R.string.dial_look) }
@@ -205,6 +209,8 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
     LaunchedEffect(tab) { actions.tab(tab) }
     var options by remember { mutableStateOf(false) }
     var skills by remember { mutableStateOf(false) }
+    /** The text of the code whose window is open. */
+    var code by remember { mutableStateOf<String?>(null) }
     /** The zoom ring is in use, so the notes above it step aside. */
     var zooming by remember { mutableStateOf(startZoom) }
     var strengthOpen by remember { mutableStateOf(false) }
@@ -272,6 +278,10 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                                     if (ui.skill == null && info && ui.settings.coach && !pro && !ui.mode.isScan && ui.direction?.stage != Stage.GUIDING) {
                                         if (ui.mode != CameraMode.AI) ui.tip?.let { AngleTip(it) }
                                     }
+                                    if (info && !pro && !ui.mode.isScan && ui.burst == 0 && ui.countdown == 0) {
+                                        if (ui.code != null && ui.settings.codes) CodeChip(ui.code) { code = ui.code }
+                                        else if (ui.scene != null && ui.settings.scenes && ui.mode == CameraMode.PHOTO && ui.skill == null && ui.direction?.stage != Stage.GUIDING) SceneChip(ui.scene, actions)
+                                    }
                                     if (!pro && !ui.mode.isScan && ui.focusSpot == null && abs(ui.quickEv) > .05f) EvReset(ui.quickEv, actions.resetEv)
                                 }
                                 if (!ui.mode.isScan && ui.zoom != null && ui.mm > 0) Compact { ZoomBar(ui.zoom, ui.mm, zooming, { zooming = it }, actions.zoom) }
@@ -307,7 +317,7 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
                     Box(Modifier.size(58.dp, 56.dp), Alignment.Center) {
                         if (ui.mode.isScan) { if (ui.pageCount > 0) PagesKey(ui.pageCount, actions.openPages) }
                         else if (ui.lastShot != null) LastShotButton(ui.lastShot, actions.openLast)
-                        else RoundKey(R.drawable.ic_photos, stringResource(R.string.open_photo), actions.pick)
+                        else RoundKey(R.drawable.ic_photos, stringResource(R.string.library_title), actions.openLast)
                     }
                     if (pro) BodyKey("AEL", stringResource(R.string.key_lock), ui.manual.locked, ui.manual.program != Program.MANUAL) { actions.manual(ui.manual.copy(locked = !ui.manual.locked)) }
                     else if (ui.mode.isScan) Spacer(Modifier.size(60.dp))
@@ -328,6 +338,7 @@ fun CameraContent(ui: CameraUi, actions: CameraActions, startDial: Dial? = null,
     if (skills) SkillSheet(ui, { actions.skill(it, 0); skills = false }, { actions.endSkill(); skills = false }) { skills = false }
     if (modes) ModeSheet(ui.mode, { actions.mode(it); modes = false }) { modes = false }
     if (options) AiSheet(ui.settings, ui.saidPlace, actions.place, actions.settings) { options = false }
+    code?.let { text -> CodeDialog(text, { code = null; actions.openCode(text) }, { code = null; actions.copy(text) }) { code = null } }
     if (more) MoreSheet(ui.settings, actions.settings, { more = false; frame = true }) { more = false }
     if (frame) FrameSheet(ui.settings, ui.mm.takeIf { it > 0 }?.roundToInt(), actions.settings) { frame = false }
 }
@@ -697,6 +708,8 @@ fun MoreSettings(s: Settings, onFrame: () -> Unit, onChange: (Settings) -> Unit)
         Heading(R.string.set_group_view)
         Group {
             Toggle(R.string.set_coach, R.string.set_coach_why, s.coach) { onChange(s.copy(coach = it)) }
+            Toggle(R.string.set_scenes, R.string.set_scenes_why, s.scenes) { onChange(s.copy(scenes = it)) }
+            Toggle(R.string.set_codes, R.string.set_codes_why, s.codes) { onChange(s.copy(codes = it)) }
             Toggle(R.string.set_grid, null, s.grid) { onChange(s.copy(grid = it)) }
             Toggle(R.string.set_histogram, R.string.set_histogram_why, s.histogram) { onChange(s.copy(histogram = it)) }
             Toggle(R.string.set_peaks, R.string.set_peaks_why, s.peaks) { onChange(s.copy(peaks = it)) }

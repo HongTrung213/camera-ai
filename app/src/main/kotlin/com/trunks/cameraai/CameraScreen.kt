@@ -157,6 +157,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
     val pages by model.pages.collectAsStateWithLifecycle()
     val screen = LocalWindowInfo.current.containerSize.let { if (it.width > 0) it.height / it.width.toFloat() else Shape.FULL.ratio }
     val message by model.message.collectAsStateWithLifecycle()
+    // The last photo, also from before the app was closed.
+    LaunchedEffect(Unit) { if (!model.library.state.value.loaded) model.library.refresh() }
     val active by model.skill.collectAsStateWithLifecycle()
 
     var live by remember { mutableStateOf(CameraUi()) }
@@ -398,6 +400,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             framing = { settingsNow.aiAngles && (model.mode.value != CameraMode.AI || ideaNow == null || tabNow == AiTab.ANGLES) },
             chosen = { ideaNow?.takeIf { model.mode.value == CameraMode.AI } },
             mm = { mmNow },
+            names = { settingsNow.scenes && model.mode.value == CameraMode.PHOTO && model.skill.value == null },
+            codes = { settingsNow.codes && (model.mode.value == CameraMode.PHOTO || model.mode.value == CameraMode.AI) },
             onAdvice = { sight ->
                 main.execute {
                     controller.follow(sight.luma)
@@ -405,7 +409,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
                         hint = sight.hint, subject = sight.lesson?.subject ?: sight.subject?.box, tilt = sight.tilt, suggested = sight.color.look, page = null,
                         color = sight.color, lesson = sight.lesson, direction = sight.direction, tip = sight.tip,
                         suggestedSkill = sight.skill, suggestedAngle = sight.angle, plan = sight.plan,
-                        place = sight.place, coaching = sight.coaching, frames = sight.frames, people = sight.people, turns = motion.quarterTurns,
+                        scene = sight.scene, code = sight.code, place = sight.place, coaching = sight.coaching, frames = sight.frames, people = sight.people, turns = motion.quarterTurns,
                     )
                     propose(sight)
                 }
@@ -484,7 +488,7 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             timer = { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } },
             settings = model::change,
             pick = onPick,
-            openLast = { lastShot?.takeIf { it.progress == null }?.let { model.open(Screen.Edit(it.uri)) } },
+            openLast = { model.open(Screen.Library(lastShot?.uri)) },
             openPages = { model.open(Screen.Scan) },
             focal = { goTo(it.toFloat()) },
             zoom = ::zoomTo,
@@ -499,6 +503,8 @@ private fun LiveCamera(model: AppModel, onPick: () -> Unit) {
             tab = { tab = it },
             place = { saidPlace = it },
             reach = { live.direction?.let { scope.launch { reach(it.zoom) } } },
+            openCode = { if (!context.openAddress(it)) model.message.value = Message(R.string.code_failed) },
+            copy = { context.copy(it) },
             endSkill = { model.stopSkill(); quickEv = 0f },
         ),
     ) {

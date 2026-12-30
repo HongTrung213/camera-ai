@@ -51,7 +51,10 @@ import org.opencv.core.Size
 
 sealed interface Screen {
     data object Camera : Screen
-    data class Edit(val uri: Uri) : Screen
+    /** @param from where the way back leads */
+    data class Edit(val uri: Uri, val from: Screen = Camera) : Screen
+    /** The photos taken with the app. @param open one to show at once. @param grid whether the way back from it leads through the grid */
+    data class Library(val open: Uri? = null, val grid: Boolean = open == null) : Screen
     data object Scan : Screen
 }
 
@@ -87,6 +90,10 @@ data class Settings(
     val aiPoses: Boolean = true,
     /** In the AI mode: show pictures of better framings to choose from. */
     val aiAngles: Boolean = true,
+    /** Names what is in front of the camera and offers what suits it. */
+    val scenes: Boolean = true,
+    /** Reads QR codes in the photo mode. */
+    val codes: Boolean = true,
 )
 
 /** [turns] is in clockwise quarter turns. A card has its two sides printed together on one sheet. */
@@ -100,6 +107,7 @@ class Message(@param:StringRes val text: Int, vararg val args: Any)
 class AppModel(app: Application) : AndroidViewModel(app) {
     val media = Media(app)
     val engine = Engine(app)
+    val library = Library(app, this, viewModelScope)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     private val _screen = MutableStateFlow<Screen>(Screen.Camera)
@@ -141,6 +149,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun open(screen: Screen) { _screen.value = screen }
 
+    /** The last photo is gone, so the camera shows the one before, or none. */
+    fun showLast(shot: LastShot?) { _lastShot.value = shot }
+
     private val _skill = MutableStateFlow<ActiveSkill?>(null)
     val skill = _skill.asStateFlow()
 
@@ -177,7 +188,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             putString("shape", next.shape.name); putString("look", next.look.name)
             putBoolean("stamp", next.stamp); putBoolean("raw", next.raw); putFloat("aperture", next.aperture); putString("bokeh", next.bokeh.name)
-            putFloat("strength", next.strength); putBoolean("aiColors", next.aiAuto); putBoolean("proHistogram", next.proHistogram); putBoolean("trails", next.trails); putBoolean("aiShutter", next.aiShutter); putBoolean("aiCuts", next.aiFrame); putBoolean("aiPoses", next.aiPoses); putBoolean("aiAngles", next.aiAngles)
+            putFloat("strength", next.strength); putBoolean("aiColors", next.aiAuto); putBoolean("proHistogram", next.proHistogram); putBoolean("trails", next.trails); putBoolean("aiShutter", next.aiShutter); putBoolean("aiCuts", next.aiFrame); putBoolean("aiPoses", next.aiPoses); putBoolean("aiAngles", next.aiAngles); putBoolean("scenes", next.scenes); putBoolean("codes", next.codes)
         }
     }
 
@@ -196,6 +207,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             prefs.getBoolean("stamp", d.stamp), prefs.getBoolean("raw", d.raw), prefs.getFloat("aperture", d.aperture),
             Bokeh.entries.find { it.name == prefs.getString("bokeh", null) } ?: d.bokeh,
             prefs.getFloat("strength", d.strength), prefs.getBoolean("proHistogram", d.proHistogram), prefs.getBoolean("aiColors", d.aiAuto), prefs.getBoolean("trails", d.trails), prefs.getBoolean("aiShutter", d.aiShutter), prefs.getBoolean("aiCuts", d.aiFrame), prefs.getBoolean("aiPoses", d.aiPoses), prefs.getBoolean("aiAngles", d.aiAngles),
+            prefs.getBoolean("scenes", d.scenes), prefs.getBoolean("codes", d.codes),
         )
     }
 
@@ -214,10 +226,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      * blurred, a sharpened copy is saved next to it.
      */
     fun photoTaken(file: File, raw: File?, finish: Finish, keepOriginal: Boolean = false) = background(R.string.save_failed) {
+        val shot = media.stamp()
         if (raw != null) {
             // The JPEG must survive even when the raw file cannot be stored.
             try {
-                if (raw.length() > 0) media.saveRaw(raw) else message.value = Message(R.string.raw_failed)
+                if (raw.length() > 0) media.saveRaw(raw, shot) else message.value = Message(R.string.raw_failed)
             } catch (e: IOException) {
                 Log.e(TAG, "save raw", e)
                 message.value = Message(R.string.raw_failed)
@@ -228,9 +241,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val exif = ExifInterface(file)
         val photo = media.load(file)
         try {
-            fun save(picture: Mat, suffix: String) = save(picture, finish, exif, suffix)
-            if (keepOriginal && !finish.isPlain) keep(file, photo, ORIGINAL)
-            val first = if (finish.isPlain) keep(file, photo) else save(photo, "")
+            fun save(picture: Mat, suffix: String) = save(picture, finish, exif, suffix, shot)
+            if (keepOriginal && !finish.isPlain) keep(file, photo, shot, ORIGINAL)
+            val first = if (finish.isPlain) keep(file, photo, shot) else save(photo, "")
             file.delete()
             _lastShot.value = first
             sharpenBlurred(photo, first) { save(it, SHARP) }
@@ -268,25 +281,25 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Saves the camera's file as it is. */
-    private fun keep(file: File, photo: Mat, suffix: String = "") =
-        LastShot(media.savePhoto(suffix) { out -> file.inputStream().use { it.copyTo(out) } }, photo.thumbnail())
+    private fun keep(file: File, photo: Mat, shot: String, suffix: String = "") =
+        LastShot(media.savePhoto(suffix, shot) { out -> file.inputStream().use { it.copyTo(out) } }, photo.thumbnail())
 
-    private fun save(picture: Mat, finish: Finish, exif: ExifInterface, suffix: String): LastShot {
+    private fun save(picture: Mat, finish: Finish, exif: ExifInterface, suffix: String, shot: String): LastShot {
         val styled = PhotoFinisher.style(picture, finish)
-        if (finish.frame == null && !finish.stamp) return store(styled, exif, suffix).also { styled.release() }
+        if (finish.frame == null && !finish.stamp) return store(styled, exif, suffix, shot).also { styled.release() }
         // First, so that the framed one is the newest in the gallery. A sharpened copy comes on top of a clean photo that is there already.
-        if (finish.frame?.clean == true && suffix != SHARP) store(styled, exif, suffix + CLEAN)
+        if (finish.frame?.clean == true && suffix != SHARP) store(styled, exif, suffix + CLEAN, shot)
         val done = PhotoFinisher.decorate(styled, finish, exif)
         styled.release()
-        return store(done, exif, suffix).also { done.release() }
+        return store(done, exif, suffix, shot).also { done.release() }
     }
 
-    private fun store(done: Mat, exif: ExifInterface, suffix: String): LastShot {
-        val uri = media.savePhoto(done, suffix)
-        val shot = LastShot(uri, done.thumbnail())
+    private fun store(done: Mat, exif: ExifInterface, suffix: String, shot: String): LastShot {
+        val uri = media.savePhoto(done, suffix, shot)
+        val saved = LastShot(uri, done.thumbnail())
         // The picture is safe already; losing these details is not worth an error.
         runCatching { media.copyDetails(exif, uri) }.onFailure { Log.w(TAG, "copy details", it) }
-        return shot
+        return saved
     }
 
     /** What is being worked on after a portrait or night photo, or null. */
@@ -297,7 +310,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val exif = ExifInterface(file)
         val photo = media.load(file)
         try {
-            _lastShot.value = keep(file, photo, ORIGINAL)
+            val shot = media.stamp()
+            _lastShot.value = keep(file, photo, shot, ORIGINAL)
             file.delete()
             task.value = Message(R.string.blurring)
             val depth = engine.depth(photo)
@@ -306,7 +320,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             small.release()
             val done = Portrait.render(photo, depth, PortraitSettings(aperture, focus, bokeh))
             depth.release()
-            _lastShot.value = save(done, finish, exif, PORTRAIT)
+            _lastShot.value = save(done, finish, exif, PORTRAIT, shot)
             done.release()
         } finally {
             task.value = null
@@ -326,7 +340,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val first = media.load(files.first())
         var picture = first
         try {
-            _lastShot.value = keep(files.first(), first, ORIGINAL)
+            val stamp = media.stamp()
+            _lastShot.value = keep(files.first(), first, stamp, ORIGINAL)
             if (files.size > 1) try {
                 picture = if (plan == ShotPlan.HDR) joinHdr(files) else joinNight(files)
             } catch (e: CancellationException) {
@@ -360,11 +375,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             small.release()
             advice?.tips?.take(2)?.forEach { note(it.label) }
             val coloured = if (advice == null) finish else finish.copy(look = advice.look, strength = ColorGuide.STRENGTH, first = advice.first)
-            val shot = save(picture, coloured, exif, "")
+            val shot = save(picture, coloured, exif, "", stamp)
             _lastShot.value = shot
             message.value = if (done.isEmpty()) advice?.let { Message(R.string.ai_did_look) } else Message(R.string.ai_did, done.joinToString(", "))
             task.value = null
-            if (picture === first || files.size == 1) sharpenBlurred(picture, shot) { save(it, coloured, exif, SHARP) }
+            if (picture === first || files.size == 1) sharpenBlurred(picture, shot) { save(it, coloured, exif, SHARP, stamp) }
         } finally {
             task.value = null
             if (picture !== first) picture.release()
@@ -400,7 +415,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 CameraMode.LONG -> joinLong(files, _settings.value.trails)
                 else -> joinNight(files)
             }
-            _lastShot.value = save(done, finish, exif, when (mode) { CameraMode.HDR -> HDR; CameraMode.LONG -> LONG; else -> NIGHT })
+            _lastShot.value = save(done, finish, exif, when (mode) { CameraMode.HDR -> HDR; CameraMode.LONG -> LONG; else -> NIGHT }, media.stamp())
             done.release()
         } catch (e: CancellationException) {
             throw e
@@ -408,7 +423,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             Log.e(TAG, "join photos", e)
             // The moment is gone, so at least keep one of the photos.
             val photo = media.load(files.first())
-            _lastShot.value = keep(files.first(), photo)
+            _lastShot.value = keep(files.first(), photo, media.stamp())
             photo.release()
             message.value = Message(R.string.night_failed)
         } finally {
@@ -455,7 +470,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         small.forEach { it.release() }
         for (i in best.reversed()) {
             val photo = media.load(files[i])
-            _lastShot.value = if (finish.isPlain) keep(files[i], photo) else save(photo, finish, ExifInterface(files[i]), "")
+            _lastShot.value = if (finish.isPlain) keep(files[i], photo, media.stamp()) else save(photo, finish, ExifInterface(files[i]), "", media.stamp())
             photo.release()
         }
         message.value = Message(R.string.action_kept, best.size)
@@ -532,6 +547,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         const val NIGHT = "_dem"
         const val HDR = "_hdr"
         const val LONG = "_phoi"
+        const val EDIT = "_edit"
+        const val COLLAGE = "_ghep"
         /** How many photos of a burst are kept. */
         const val KEEP = 3
         /** Tilts in degrees that are put right. Less is not visible, and more is probably meant. */

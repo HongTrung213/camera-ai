@@ -173,8 +173,8 @@ class IdeasTest {
         assertNull(body[Joint.LEFT_ANKLE])
     }
 
-    @Test fun `recognises a cafe table`() = PlaceReader(File(models, "place.onnx").readBytes(), File(models, "place_words.bin").readBytes()).use { reader ->
-        val likely = reader.read(ImagingTest.sample("coffee"))
+    @Test fun `recognises a cafe table`() = PictureReader(File(models, "place.onnx").readBytes()).use { reader ->
+        val likely = PlaceWords(File(models, "place_words.bin").readBytes()).match(reader.read(ImagingTest.sample("coffee")))
         assertEquals(1f, likely.sum(), .001f)
         assertEquals(Place.CAFE, Place.entries.maxBy { likely[it.ordinal] })
         assertNotNull(PlaceMemory().next(likely))

@@ -85,13 +85,13 @@ class EditorActions(
 )
 
 @Composable
-fun EditorRoute(app: AppModel, uri: Uri) {
+fun EditorRoute(app: AppModel, uri: Uri, from: Screen) {
     val scope = rememberCoroutineScope()
     val editor = remember(uri) { EditorModel(app, uri, scope) }
     DisposableEffect(editor) { onDispose { editor.release() } }
     val message by app.message.collectAsStateWithLifecycle()
     LaunchedEffect(message) { if (message != null) { delay(3500); app.message.value = null } }
-    val back = { app.open(Screen.Camera) }
+    val back = { app.open(from) }
     BackHandler(onBack = back)
     LaunchedEffect(editor.failed) { if (editor.failed) { app.message.value = Message(R.string.open_failed); back() } }
 

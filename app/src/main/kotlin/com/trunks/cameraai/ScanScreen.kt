@@ -312,7 +312,7 @@ fun ScanContent(ui: ScanUi, actions: ScanActions, picture: @Composable () -> Uni
 }
 
 @Composable
-private fun Tool(@DrawableRes icon: Int, @StringRes name: Int, enabled: Boolean, modifier: Modifier, onClick: () -> Unit, on: Boolean = false) = Column(
+internal fun Tool(@DrawableRes icon: Int, @StringRes name: Int, enabled: Boolean, modifier: Modifier, onClick: () -> Unit, on: Boolean = false) = Column(
     modifier.clip(MEDIUM).clickable(enabled, role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
     Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
 ) {
@@ -337,14 +337,14 @@ private fun MarkDialog(now: String, onSave: (String) -> Unit, onClose: () -> Uni
 }
 
 @Composable
-fun TextDialog(text: String, actions: ScanActions) = AlertDialog(
+fun TextDialog(text: String, actions: ScanActions, @StringRes title: Int = R.string.text_title) = AlertDialog(
     actions.closeText,
     { if (text.isNotEmpty()) TextButton({ actions.copyText(text) }) { Text(stringResource(R.string.copy)) } },
     dismissButton = {
         if (text.isNotEmpty()) TextButton({ actions.shareText(text) }) { Text(stringResource(R.string.share)) }
         TextButton(actions.closeText) { Text(stringResource(R.string.close)) }
     },
-    title = { Text(stringResource(R.string.text_title)) },
+    title = { Text(stringResource(title)) },
     text = { SelectionContainer(Modifier.verticalScroll(rememberScrollState())) { Text(text.ifEmpty { stringResource(R.string.text_none) }) } },
 )
 

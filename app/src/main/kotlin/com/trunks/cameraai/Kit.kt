@@ -20,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
@@ -62,6 +63,10 @@ fun QuietButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boo
     onClick, modifier.heightIn(min = 48.dp), enabled, CircleShape,
     ButtonDefaults.buttonColors(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.outline),
 ) { content() }
+
+/** A picture that can be pressed, as wide and as high as a finger needs. */
+@Composable
+fun IconKey(@DrawableRes icon: Int, @StringRes name: Int, onClick: () -> Unit) = IconButton(onClick, Modifier.size(48.dp)) { Icon(painterResource(icon), stringResource(name)) }
 
 /** One of several, or one that can be on or off. It is as high as a finger needs, though it looks lower. */
 @Composable

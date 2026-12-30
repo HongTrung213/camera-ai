@@ -1,5 +1,6 @@
 package com.trunks.cameraai
 
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -41,16 +42,20 @@ class Media(private val context: Context) {
         return bitmap.toRgbMat().also { bitmap.recycle() }
     }
 
-    fun savePhoto(rgb: Mat, suffix: String = ""): Uri = savePhoto(suffix) { rgb.writeJpeg(it) }
+    /**
+     * @param shot the time of the photo as written in its name. All versions of one photo share it, which is how
+     * [LibraryStore] knows that they belong together.
+     */
+    fun savePhoto(rgb: Mat, suffix: String = "", shot: String = stamp()): Uri = savePhoto(suffix, shot) { rgb.writeJpeg(it) }
 
-    fun saveRaw(file: File): Uri = insert(
+    fun saveRaw(file: File, shot: String = stamp()): Uri = insert(
         MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-        "IMG_${stamp()}.dng", "image/x-adobe-dng", PHOTO_FOLDER,
+        "IMG_$shot.dng", "image/x-adobe-dng", PHOTO_FOLDER,
     ) { out -> file.inputStream().use { it.copyTo(out) } }
 
-    fun savePhoto(suffix: String = "", write: (OutputStream) -> Unit): Uri = insert(
+    fun savePhoto(suffix: String = "", shot: String = stamp(), write: (OutputStream) -> Unit): Uri = insert(
         MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-        "IMG_${stamp()}$suffix.jpg", "image/jpeg", PHOTO_FOLDER, write,
+        "IMG_$shot$suffix.jpg", "image/jpeg", PHOTO_FOLDER, write,
     )
 
     /** Copies when and how a photo was taken from the camera's file to an edited copy. */
@@ -90,12 +95,17 @@ class Media(private val context: Context) {
         }
     }
 
-    fun share(uri: Uri, type: String) {
-        val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    fun share(uri: Uri, type: String) = share(listOf(uri), type)
+
+    fun share(uris: List<Uri>, type: String) {
+        val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.first()) else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        send.setType(type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // Without this the app that is chosen may not read more than the first one.
+        send.clipData = ClipData.newRawUri(null, uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
         context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    private fun stamp() = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.ROOT).format(Date())
+    fun stamp(): String = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.ROOT).format(Date())
 
     companion object {
         private val KEPT_TAGS = listOf(

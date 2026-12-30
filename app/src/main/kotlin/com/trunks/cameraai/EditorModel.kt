@@ -282,10 +282,11 @@ class EditorModel(private val app: AppModel, private val uri: Uri, private val s
                         blurred?.release()
                         val done = cut(whole, crop)
                         whole.release()
-                        try { app.media.savePhoto(done, "_edit") } finally { done.release() }
+                        try { app.media.savePhoto(done, AppModel.EDIT, app.library.stampOf(uri) ?: app.media.stamp()) } finally { done.release() }
                     }
                 }
                 app.message.value = Message(R.string.saved_to, Media.PHOTO_FOLDER)
+                app.library.refresh()
                 then(saved)
             } catch (e: CancellationException) {
                 throw e

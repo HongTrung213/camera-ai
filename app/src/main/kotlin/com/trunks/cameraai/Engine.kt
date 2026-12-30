@@ -11,8 +11,10 @@ import com.trunks.cameraai.imaging.DeblurModel
 import com.trunks.cameraai.imaging.DepthModel
 import com.trunks.cameraai.imaging.Detection
 import com.trunks.cameraai.imaging.ObjectDetector
-import com.trunks.cameraai.imaging.PlaceReader
+import com.trunks.cameraai.imaging.PictureReader
+import com.trunks.cameraai.imaging.PlaceWords
 import com.trunks.cameraai.imaging.PoseShape
+import com.trunks.cameraai.imaging.SceneWords
 import com.trunks.cameraai.imaging.Sharpener
 import com.trunks.cameraai.imaging.SubjectFinder
 import com.trunks.cameraai.imaging.TextLine
@@ -60,11 +62,14 @@ class Engine(private val context: Context) {
     @Synchronized
     fun body(rgb: Mat, person: Box): Body = (bodies ?: BodyReader(asset("body.onnx")).also { bodies = it }).read(rgb, person)
 
-    private var places: PlaceReader? = null
+    private var pictures: PictureReader? = null
 
-    /** How likely each place is; see [PlaceReader.read]. */
+    /** What a picture shows, as numbers for [places] and [scenes]. */
     @Synchronized
-    fun place(rgb: Mat): FloatArray = (places ?: PlaceReader(asset("place.onnx"), asset("place_words.bin")).also { places = it }).read(rgb)
+    fun read(rgb: Mat): FloatArray = (pictures ?: PictureReader(asset("place.onnx")).also { pictures = it }).read(rgb)
+
+    val places by lazy { PlaceWords(asset("place_words.bin")) }
+    val scenes by lazy { SceneWords(asset("scenes.bin")) }
 
     /** The outlines of the poses by name. */
     val poses: Map<String, PoseShape> by lazy { PoseShape.parse(asset("poses.txt").decodeToString()).associateBy { it.id } }
